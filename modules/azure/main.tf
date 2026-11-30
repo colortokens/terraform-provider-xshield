@@ -441,8 +441,17 @@ locals {
   ]...)
 }
 
-resource "azurerm_network_security_rule" "customer" {
-  for_each = local.customer_security_rules
+locals {
+  customer_allow_rules = { for key, rule in local.customer_security_rules : key => rule if rule.access != "Deny" }
+  customer_deny_rules  = { for key, rule in local.customer_security_rules : key => rule if rule.access == "Deny" }
+}
+
+# Your group keeps passing a workload's allowed traffic while its rules change: an apply writes the allows first, then the
+# denies behind them, and removes the allows it no longer writes last. A deny depends on the allows, so Terraform creates
+# it after them and destroys it before them, and create_before_destroy holds an allow removed from the plan until the
+# denies are written. Each new or moved rule takes a priority no rule holds, so both stay in place until then.
+resource "azurerm_network_security_rule" "customer_allow" {
+  for_each = local.customer_allow_rules
 
   name                         = each.value.name
   network_security_group_name  = each.value.network_security_group_name
@@ -459,6 +468,47 @@ resource "azurerm_network_security_rule" "customer" {
   source_port_ranges           = length(each.value.source_port_ranges) > 0 ? each.value.source_port_ranges : null
   destination_port_range       = each.value.destination_port_range != "" ? each.value.destination_port_range : null
   destination_port_ranges      = length(each.value.destination_port_ranges) > 0 ? each.value.destination_port_ranges : null
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "azurerm_network_security_rule" "customer_deny" {
+  for_each = local.customer_deny_rules
+
+  name                         = each.value.name
+  network_security_group_name  = each.value.network_security_group_name
+  resource_group_name          = each.value.resource_group_name
+  priority                     = each.value.priority
+  direction                    = each.value.direction
+  access                       = each.value.access
+  protocol                     = each.value.protocol
+  source_address_prefix        = each.value.source_address_prefix != "" ? each.value.source_address_prefix : null
+  source_address_prefixes      = length(each.value.source_address_prefixes) > 0 ? each.value.source_address_prefixes : null
+  destination_address_prefix   = each.value.destination_address_prefix != "" ? each.value.destination_address_prefix : null
+  destination_address_prefixes = length(each.value.destination_address_prefixes) > 0 ? each.value.destination_address_prefixes : null
+  source_port_range            = each.value.source_port_range != "" ? each.value.source_port_range : null
+  source_port_ranges           = length(each.value.source_port_ranges) > 0 ? each.value.source_port_ranges : null
+  destination_port_range       = each.value.destination_port_range != "" ? each.value.destination_port_range : null
+  destination_port_ranges      = length(each.value.destination_port_ranges) > 0 ? each.value.destination_port_ranges : null
+
+  depends_on = [azurerm_network_security_rule.customer_allow]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# A workspace that applied this module before the allows and denies were split held every rule as customer. It forgets
+# them, leaving them in place, and its import block adopts each into customer_allow or customer_deny, so no rule is
+# destroyed or written again on the upgrade.
+removed {
+  from = azurerm_network_security_rule.customer
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 # Azure gives a group or association recreated under the same name its old ID, so an apply that restores one changes
@@ -480,14 +530,25 @@ resource "terraform_data" "xshield_applied_resources" {
   }
 }
 
-# As above, for Xshield's rules in your groups: a rule recreated under its name gets its old ID back.
-resource "terraform_data" "xshield_applied_customer_rules" {
-  count = local.snap.published && length(local.customer_security_rules) > 0 ? 1 : 0
+# As above, for Xshield's rules in your groups: a rule recreated under its name gets its old ID back. One record per rule
+# resource, each only while it has rules, as replace_triggered_by fails the apply on a resource with none.
+resource "terraform_data" "xshield_applied_customer_allow_rules" {
+  count = local.snap.published && length(local.customer_allow_rules) > 0 ? 1 : 0
 
-  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer)) : azurerm_network_security_rule.customer[key].id]
+  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer_allow)) : azurerm_network_security_rule.customer_allow[key].id]
 
   lifecycle {
-    replace_triggered_by = [azurerm_network_security_rule.customer]
+    replace_triggered_by = [azurerm_network_security_rule.customer_allow]
+  }
+}
+
+resource "terraform_data" "xshield_applied_customer_deny_rules" {
+  count = local.snap.published && length(local.customer_deny_rules) > 0 ? 1 : 0
+
+  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer_deny)) : azurerm_network_security_rule.customer_deny[key].id]
+
+  lifecycle {
+    replace_triggered_by = [azurerm_network_security_rule.customer_deny]
   }
 }
 
@@ -501,7 +562,7 @@ resource "xshield_azure_enforcement_receipt" "this" {
   workspace        = local.workspace
   snapshot_version = local.snap.version
   exclusive_rules  = var.enable_exclusive_rules
-  resend_trigger   = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_rules[*].id))
+  resend_trigger   = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_allow_rules[*].id, terraform_data.xshield_applied_customer_deny_rules[*].id))
 
   network_security_groups = local.network_security_group_ids
   subnet_associations     = { for key, association in azurerm_subnet_network_security_group_association.this : key => association.id if !contains(concat(keys(local.held_subnets), keys(local.contained_subnets)), key) }

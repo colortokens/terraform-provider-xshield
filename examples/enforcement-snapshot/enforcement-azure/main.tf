@@ -38,8 +38,14 @@ module "xshield_enforcement" {
 
 # Azure refuses to create a rule that exists. Terraform before 1.16 takes import blocks only in the root module.
 import {
-  for_each = module.xshield_enforcement.customer_security_rule_adoptions
-  to       = module.xshield_enforcement.azurerm_network_security_rule.customer[each.key]
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.allow
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_allow[each.key]
+  id       = each.value
+}
+
+import {
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.deny
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_deny[each.key]
   id       = each.value
 }
 

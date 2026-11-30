@@ -173,7 +173,7 @@ override_resource {
   values = { id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-a/subnets/snet-db" }
 }
 override_resource {
-  target = module.xshield_enforcement.azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"]
+  target = module.xshield_enforcement.azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"]
   values = { id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-yours/securityRules/CT-Rule-Allow-64c02cd7face" }
 }
 override_resource {
@@ -189,7 +189,12 @@ override_resource {
   values          = { id = "record" }
 }
 override_resource {
-  target          = module.xshield_enforcement.terraform_data.xshield_applied_customer_rules
+  target          = module.xshield_enforcement.terraform_data.xshield_applied_customer_allow_rules
+  override_during = plan
+  values          = { id = "record" }
+}
+override_resource {
+  target          = module.xshield_enforcement.terraform_data.xshield_applied_customer_deny_rules
   override_during = plan
   values          = { id = "record" }
 }
@@ -221,7 +226,7 @@ run "the_receipt_and_what_it_leaves_out_are_imported_at_the_modules_addresses" {
     error_message = "The receipt's subnet association and the contained workload's, which the receipt leaves out, must both be imported."
   }
   assert {
-    condition     = keys(local.recovered_security_rules) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"]
+    condition     = keys(local.recovered_security_rules.allow) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"] && length(local.recovered_security_rules.deny) == 0
     error_message = "Xshield's rule in your group, which the receipt leaves out, must be imported."
   }
 }
@@ -239,7 +244,7 @@ run "a_rule_your_group_holds_is_imported_once_by_the_workspaces_adoption" {
   }
 
   assert {
-    condition     = keys(module.xshield_enforcement.customer_security_rule_adoptions) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"] && length(local.recovered_security_rules) == 0
+    condition     = keys(module.xshield_enforcement.customer_security_rule_adoptions.allow) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"] && length(local.recovered_security_rules.allow) + length(local.recovered_security_rules.deny) == 0
     error_message = "A rule of Xshield's your group holds is imported by enforcement-azure's adoption, so recovery.tf must leave it out: two import blocks for one address fail the plan."
   }
 }

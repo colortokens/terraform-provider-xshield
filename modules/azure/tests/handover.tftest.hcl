@@ -283,10 +283,9 @@ run "your_group_the_connector_displaced_takes_xshields_rules_before_it_goes_back
   }
 
   assert {
-    condition = sort(keys(azurerm_network_security_rule.customer)) == tolist([
-      "customer-nsg-0a1b2c3d4e5f/CT-Rule-Allow-64c02cd7face",
-      "customer-nsg-0a1b2c3d4e5f/CT-Rule-Deny-93ef773b5a07",
-    ]) && alltrue([for rule in azurerm_network_security_rule.customer : rule.network_security_group_name == "nsg-app-owner" && rule.resource_group_name == "rg-app"])
+    condition = (keys(azurerm_network_security_rule.customer_allow) == ["customer-nsg-0a1b2c3d4e5f/CT-Rule-Allow-64c02cd7face"]
+      && keys(azurerm_network_security_rule.customer_deny) == ["customer-nsg-0a1b2c3d4e5f/CT-Rule-Deny-93ef773b5a07"]
+    && alltrue([for rule in concat(values(azurerm_network_security_rule.customer_allow), values(azurerm_network_security_rule.customer_deny)) : rule.network_security_group_name == "nsg-app-owner" && rule.resource_group_name == "rg-app"]))
     error_message = "Your group must take each of Xshield's rules while the connector's group is still on the interface, so it holds them before it goes back."
   }
   assert {
@@ -298,7 +297,7 @@ run "your_group_the_connector_displaced_takes_xshields_rules_before_it_goes_back
     error_message = "The connector puts your group back itself, so there is no association to import."
   }
   assert {
-    condition     = length(terraform_data.xshield_applied_customer_rules) == 1 && length(xshield_azure_enforcement_receipt.this) == 1
+    condition     = length(terraform_data.xshield_applied_customer_allow_rules) == 1 && length(terraform_data.xshield_applied_customer_deny_rules) == 1 && length(xshield_azure_enforcement_receipt.this) == 1
     error_message = "The receipt must follow the rules written into your group, so Xshield asks for the observation that shows your group holding them."
   }
 }

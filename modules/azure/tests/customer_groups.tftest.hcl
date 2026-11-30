@@ -115,15 +115,14 @@ run "each_of_xshields_rules_goes_into_your_group_as_a_rule_resource" {
   command = plan
 
   assert {
-    condition = sort(keys(azurerm_network_security_rule.customer)) == tolist([
+    condition = (sort(keys(azurerm_network_security_rule.customer_allow)) == tolist([
       "customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face",
       "customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc",
-      "customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07",
-    ])
-    error_message = "Each of Xshield's rules for your group must be a rule resource keyed by the group's key and the rule's name."
+    ]) && keys(azurerm_network_security_rule.customer_deny) == ["customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07"])
+    error_message = "Each of Xshield's rules for your group must be a rule resource keyed by the group's key and the rule's name, its allows in customer_allow and its denies in customer_deny, so the denies are written after the allows and removed before them."
   }
   assert {
-    condition = alltrue([for rule in azurerm_network_security_rule.customer :
+    condition = alltrue([for rule in concat(values(azurerm_network_security_rule.customer_allow), values(azurerm_network_security_rule.customer_deny)) :
     rule.network_security_group_name == "nsg-snet-owner" && rule.resource_group_name == "rg-net"])
     error_message = "Every rule must go into your group, in its resource group."
   }
@@ -137,19 +136,19 @@ run "a_rule_sets_the_singular_or_the_plural_field_never_both" {
   command = plan
 
   assert {
-    condition = (azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"].source_address_prefix == "AzureLoadBalancer"
-    && azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"].source_address_prefixes == null)
+    condition = (azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"].source_address_prefix == "AzureLoadBalancer"
+    && azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"].source_address_prefixes == null)
     error_message = "A single source must be in source_address_prefix, with source_address_prefixes unset, as Azure refuses a service tag in the plural field."
   }
   assert {
-    condition = (azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].source_address_prefix == null
-      && toset(azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].source_address_prefixes) == toset(["10.0.0.0/8", "172.16.0.0/12"])
-    && toset(azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].destination_port_ranges) == toset(["443", "8443"]))
+    condition = (azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].source_address_prefix == null
+      && toset(azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].source_address_prefixes) == toset(["10.0.0.0/8", "172.16.0.0/12"])
+    && toset(azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].destination_port_ranges) == toset(["443", "8443"]))
     error_message = "Two or more values must be in the plural field, with the singular one unset."
   }
   assert {
-    condition = (azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].priority == 110
-    && azurerm_network_security_rule.customer["customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07"].direction == "Outbound")
+    condition = (azurerm_network_security_rule.customer_allow["customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc"].priority == 110
+    && azurerm_network_security_rule.customer_deny["customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07"].direction == "Outbound")
     error_message = "A rule must keep the priority and direction the data source gives it."
   }
 }
@@ -182,11 +181,10 @@ run "a_group_listed_as_declared_in_code_still_gets_every_rule_from_the_module" {
   }
 
   assert {
-    condition = sort(keys(azurerm_network_security_rule.customer)) == tolist([
+    condition = (sort(keys(azurerm_network_security_rule.customer_allow)) == tolist([
       "customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face",
       "customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc",
-      "customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07",
-    ])
+    ]) && keys(azurerm_network_security_rule.customer_deny) == ["customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07"])
     error_message = "The module must keep writing Xshield's rules into a group whatever its configuration declares, so no apply of that configuration leaves a workload without them."
   }
 }
@@ -196,7 +194,10 @@ run "the_rules_your_group_already_holds_are_given_to_adopt" {
 
   assert {
     condition = output.customer_security_rule_adoptions == {
-      "customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc" = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-snet-owner/securityRules/CT-Rule-Allow-89dbc7f62dbc"
+      allow = {
+        "customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc" = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-snet-owner/securityRules/CT-Rule-Allow-89dbc7f62dbc"
+      }
+      deny = {}
     }
     error_message = "Only the rule of Xshield's the group holds now, which the module would otherwise fail to create, must be given to import."
   }
@@ -204,11 +205,11 @@ run "the_rules_your_group_already_holds_are_given_to_adopt" {
 
 run "applying_sends_the_receipt_again_when_a_rule_in_your_group_is_written" {
   assert {
-    condition     = length(terraform_data.xshield_applied_customer_rules) == 1
+    condition     = length(terraform_data.xshield_applied_customer_allow_rules) == 1 && length(terraform_data.xshield_applied_customer_deny_rules) == 1
     error_message = "A rule written into your group must change the receipt's resend trigger, so Xshield observes the group at once."
   }
   assert {
-    condition     = strcontains(xshield_azure_enforcement_receipt.this[0].resend_trigger, terraform_data.xshield_applied_customer_rules[0].id)
+    condition     = strcontains(xshield_azure_enforcement_receipt.this[0].resend_trigger, terraform_data.xshield_applied_customer_allow_rules[0].id) && strcontains(xshield_azure_enforcement_receipt.this[0].resend_trigger, terraform_data.xshield_applied_customer_deny_rules[0].id)
     error_message = "The receipt's resend trigger must carry the record of the rules written into your group."
   }
 }
@@ -227,7 +228,7 @@ run "nothing_for_your_groups_writes_no_rule_and_keeps_no_record" {
   }
 
   assert {
-    condition     = length(azurerm_network_security_rule.customer) == 0 && length(terraform_data.xshield_applied_customer_rules) == 0
+    condition     = length(azurerm_network_security_rule.customer_allow) + length(azurerm_network_security_rule.customer_deny) == 0 && length(terraform_data.xshield_applied_customer_allow_rules) + length(terraform_data.xshield_applied_customer_deny_rules) == 0
     error_message = "A version that writes nothing into your groups must remove the rules an earlier one wrote, and keep no record of them."
   }
 }
@@ -243,7 +244,7 @@ run "a_group_of_yours_deleted_before_xshield_observes_it_fails_no_plan" {
   expect_failures = [check.xshield_customer_groups_listed]
 
   assert {
-    condition     = length(data.azurerm_network_security_group.customer) == 0 && length(azurerm_network_security_rule.customer) == 0
+    condition     = length(data.azurerm_network_security_group.customer) == 0 && length(azurerm_network_security_rule.customer_allow) + length(azurerm_network_security_rule.customer_deny) == 0
     error_message = "A group of yours that Azure no longer lists must be neither read, which fails the plan, nor given rules."
   }
   assert {

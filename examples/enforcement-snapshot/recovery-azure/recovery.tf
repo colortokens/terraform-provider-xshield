@@ -46,8 +46,10 @@ locals {
   }
   # The workspace's own import block adopts the rules your groups hold, so this file imports only the rest.
   recovered_security_rules = {
-    for key, id in module.xshield_enforcement.customer_security_rule_imports : key => id
-    if !contains(var.skipped_imports.security_rules, key) && !contains(keys(module.xshield_enforcement.customer_security_rule_adoptions), key)
+    for resource, imports in module.xshield_enforcement.customer_security_rule_imports : resource => {
+      for key, id in imports : key => id
+      if !contains(var.skipped_imports.security_rules, key) && !contains(keys(module.xshield_enforcement.customer_security_rule_adoptions[resource]), key)
+    }
   }
 }
 
@@ -70,8 +72,14 @@ import {
 }
 
 import {
-  for_each = local.recovered_security_rules
-  to       = module.xshield_enforcement.azurerm_network_security_rule.customer[each.key]
+  for_each = local.recovered_security_rules.allow
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_allow[each.key]
+  id       = each.value
+}
+
+import {
+  for_each = local.recovered_security_rules.deny
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_deny[each.key]
   id       = each.value
 }
 

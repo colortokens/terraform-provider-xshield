@@ -56,16 +56,22 @@ output "kept_subnet_association_imports" {
 }
 
 output "customer_security_rule_adoptions" {
-  description = "As customer_security_rule_imports, for the rules of Xshield's a group of yours holds now: those a configuration of yours declaring the group's rules inline wrote before this module, which Azure refuses it to create again. The enforcement-azure example imports them from here, which does nothing for a rule this workspace's state holds already."
+  description = "As customer_security_rule_imports, for the rules of Xshield's a group of yours holds now: those a configuration of yours declaring the group's rules inline wrote before this module, which Azure refuses it to create again, and every rule a workspace held before the module split them into customer_allow and customer_deny. The enforcement-azure example imports them from here, which does nothing for a rule this workspace's state holds already."
   value = {
-    for key, rule in local.customer_security_rules : key => "${local.customer_network_security_groups[split("/", key)[0]].id}/securityRules/${rule.name}"
-    if contains([for held in data.azurerm_network_security_group.customer[split("/", key)[0]].security_rule : lower(held.name)], lower(rule.name))
+    for resource, rules in { allow = local.customer_allow_rules, deny = local.customer_deny_rules } : resource => {
+      for key, rule in rules : key => "${local.customer_network_security_groups[split("/", key)[0]].id}/securityRules/${rule.name}"
+      if contains([for held in data.azurerm_network_security_group.customer[split("/", key)[0]].security_rule : lower(held.name)], lower(rule.name))
+    }
   }
 }
 
 output "customer_security_rule_imports" {
-  description = "The import ID of each of Xshield's rules the module adds to a group of yours, `<group ID>/securityRules/<rule name>`, by its key in `azurerm_network_security_rule.customer`. The receipt leaves them out, so the recovery-azure example imports them from here."
-  value       = { for key, rule in local.customer_security_rules : key => "${local.customer_network_security_groups[split("/", key)[0]].id}/securityRules/${rule.name}" }
+  description = "The import ID of each of Xshield's rules the module adds to a group of yours, `<group ID>/securityRules/<rule name>`: under `allow` by its key in `azurerm_network_security_rule.customer_allow`, and under `deny` by its key in `azurerm_network_security_rule.customer_deny`. The receipt leaves them out, so the recovery-azure example imports them from here."
+  value = {
+    for resource, rules in { allow = local.customer_allow_rules, deny = local.customer_deny_rules } : resource => {
+      for key, rule in rules : key => "${local.customer_network_security_groups[split("/", key)[0]].id}/securityRules/${rule.name}"
+    }
+  }
 }
 
 output "handover_interface_association_imports" {

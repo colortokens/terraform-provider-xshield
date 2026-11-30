@@ -27,19 +27,27 @@ Where the level a workload's enforcement scope names carries a group of yours, X
 
 An apply of a group whose rules your configuration declares inline removes every rule it does not declare, Xshield's among them. Declare such a group's rules through the `xshield_azure_security_rules` data source in that configuration. It gives back your rules with Xshield's, so your apply keeps them. The module writes Xshield's rules into every group of yours all the same. It puts back any rule an apply of yours takes out, so no apply of either workspace leaves a workload without its rules. Xshield infers from its observations what writes of the group do. A `customerGroupRulesRemoved` notice names a write that took Xshield's rules out, and who made it. It stays until a later write keeps them all. `customerGroupCarriedByYourCode` says the latest write kept them. `customerGroupCarryBehind` says it kept an earlier version's, which that configuration's next apply brings up to date.
 
-Your configuration can write Xshield's rules before this workspace does, and Azure refuses to create a rule that exists. So the enforcement workspace must import each such rule, from the `customer_security_rule_adoptions` output. Terraform before 1.16 accepts `import` blocks only in the root module. This module supports Terraform 1.7, so it holds none. Add this block to your enforcement workspace, as [`enforcement-azure`](../../examples/enforcement-snapshot/enforcement-azure) does:
+Your configuration can write Xshield's rules before this workspace does, and Azure refuses to create a rule that exists. So the enforcement workspace must import each such rule, from the `customer_security_rule_adoptions` output. Terraform before 1.16 accepts `import` blocks only in the root module. This module supports Terraform 1.7, so it holds none. Add these blocks to your enforcement workspace, as [`enforcement-azure`](../../examples/enforcement-snapshot/enforcement-azure) does:
 
 ```hcl
 import {
-  for_each = module.xshield_enforcement.customer_security_rule_adoptions
-  to       = module.xshield_enforcement.azurerm_network_security_rule.customer[each.key]
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.allow
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_allow[each.key]
+  id       = each.value
+}
+
+import {
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.deny
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_deny[each.key]
   id       = each.value
 }
 ```
 
 A group with no inline rules, or whose rules your configuration declares as `azurerm_network_security_rule` resources, needs nothing.
 
-`customer_network_security_groups_in_code` is no longer read. A configuration that sets it still plans, and the module writes Xshield's rules into the groups it lists too. **When you upgrade**, a group you listed there already holds Xshield's rules, written by your configuration. This workspace's state does not hold them. Add the `import` block above before your first plan with this version. Without it, the apply fails for each such rule with azurerm's `already exists` error.
+`customer_network_security_groups_in_code` is no longer read. A configuration that sets it still plans, and the module writes Xshield's rules into the groups it lists too. **When you upgrade**, a group you listed there already holds Xshield's rules, written by your configuration. This workspace's state does not hold them. Add the `import` blocks above before your first plan with this version. Without them, the apply fails for each such rule with azurerm's `already exists` error.
+
+**When you upgrade from a release that wrote Xshield's rules in your groups as `azurerm_network_security_rule.customer`**, replace the enforcement workspace's `import` block with the two above before its first plan with this version. The module now writes a group's allows as `customer_allow` and its denies as `customer_deny`, so an apply writes the allows before the denies behind them, and removes the denies before the allows. That plan forgets each rule at the old address, leaving it in the group, and the two blocks adopt it at the new one: it creates and destroys no rule. Plan the upgrade once the workspace has applied the latest version, as a rule it held that a newer version no longer writes is forgotten and stays in the group until you delete it. Without the two blocks, the apply fails for each rule with azurerm's `already exists` error and removes none.
 
 While Xshield has published nothing for the subscription and region, the module creates nothing and the plan shows no change. The run then warns, through the `xshield_published` check, that nothing is published, and says what to look at if the subscription should have policy there. If the subscription already holds network security groups Xshield rendered for a pipeline in that region, the plan fails instead: Xshield never unpublishes a subscription, so that means the provider is reading another tenant or endpoint, and applying would remove them.
 
@@ -120,7 +128,7 @@ While Xshield has published nothing, the output is one sentence that says so. Fo
 | `subnet_association_keys` | As `interface_association_keys`, for subnet associations: the snapshot's and those the cloud connector has handed over, less any whose subnet no longer exists. |
 | `kept_interface_association_imports` | The import ID of each network interface association kept for a group of yours or the cloud connector's, held or contained, by snapshot key. The receipt leaves them out, so [`recovery-azure/`](../../examples/enforcement-snapshot/recovery-azure/recovery.tf) imports them from here. |
 | `kept_subnet_association_imports` | As `kept_interface_association_imports`, for subnet associations, whose import ID is the subnet's ID. |
-| `customer_security_rule_imports` | The import ID of each of Xshield's rules the module adds to a group of yours, `<group ID>/securityRules/<rule name>`, by its key in `azurerm_network_security_rule.customer`. |
+| `customer_security_rule_imports` | The import ID of each of Xshield's rules the module adds to a group of yours, `<group ID>/securityRules/<rule name>`, under `allow` and `deny`, by its key in `azurerm_network_security_rule.customer_allow` and `customer_deny`. |
 | `handover_interface_association_imports` | The import ID of each network interface association the cloud connector has handed over, by snapshot key. |
 | `handover_subnet_association_imports` | The import ID of each subnet association the cloud connector has handed over, by snapshot key. |
 
