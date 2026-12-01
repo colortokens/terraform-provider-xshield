@@ -20,7 +20,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -34,7 +33,6 @@ import (
 var _ resource.Resource = &TemplateResource{}
 var _ resource.ResourceWithImportState = &TemplateResource{}
 var _ resource.ResourceWithValidateConfig = &TemplateResource{}
-var _ resource.ResourceWithModifyPlan = &TemplateResource{}
 
 func NewTemplateResource() resource.Resource {
 	return &TemplateResource{}
@@ -75,27 +73,6 @@ func (r *TemplateResource) ValidateConfig(ctx context.Context, req resource.Vali
 		}
 		validateTemplatePath(path.Root("template_paths").AtListIndex(i), p, unknownObjects, &resp.Diagnostics)
 	}
-}
-
-// ModifyPlan checks path selector IDs here, not in ValidateConfig, because a
-// name-only selector takes its ID from state.
-func (r *TemplateResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() {
-		return
-	}
-	var config, prior types.List
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("template_paths"), &config)...)
-	if !req.State.Raw.IsNull() {
-		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("template_paths"), &prior)...)
-	}
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	planTemplatePathSelectorIDsByName(ctx, config, prior, &resp.Plan, &resp.Diagnostics)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	validateTemplatePathSelectorIDs(ctx, req.Config, resp.Plan, &resp.Diagnostics)
 }
 
 // TemplateResourceModel describes the resource data model.
@@ -242,7 +219,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `ID of the destination named network. The API looks the network up by this ID alone; to find it by name, use the xshield_named_network data source.`,
+									Description: `ID of the destination named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.`,
 								},
 								"named_network_name": schema.StringAttribute{
 									Computed: true,
@@ -250,10 +227,10 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `Name of the destination named network. The API does not look the network up by name; it fills this in from the ID.`,
+									Description: `Name of the destination named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.`,
 								},
 							},
-							Description: `The destination named network of this path. Set named_network_id.`,
+							Description: `The destination named network of this path. Set named_network_id or named_network_name.`,
 						},
 						"destination_tag_based_policy": schema.SingleNestedAttribute{
 							Computed: true,
@@ -271,7 +248,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_id": schema.StringAttribute{
-									Description: `ID of the destination segment. The API looks the segment up by this ID alone; to find it by name, use the xshield_segment data source.`,
+									Description: `ID of the destination segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -279,7 +256,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_name": schema.StringAttribute{
-									Description: `Name of the destination segment. The API does not look the segment up by name; it fills this in from the ID.`,
+									Description: `Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -287,7 +264,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 							},
-							Description: `The destination segment of this path. Set tag_based_policy_id.`,
+							Description: `The destination segment of this path. Set tag_based_policy_id or tag_based_policy_name.`,
 						},
 						"direction": schema.StringAttribute{
 							Computed: true,
@@ -402,7 +379,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `ID of the source named network. The API looks the network up by this ID alone; to find it by name, use the xshield_named_network data source.`,
+									Description: `ID of the source named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.`,
 								},
 								"named_network_name": schema.StringAttribute{
 									Computed: true,
@@ -410,10 +387,10 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `Name of the source named network. The API does not look the network up by name; it fills this in from the ID.`,
+									Description: `Name of the source named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.`,
 								},
 							},
-							Description: `The source named network of this path. Set named_network_id.`,
+							Description: `The source named network of this path. Set named_network_id or named_network_name.`,
 						},
 						"source_tag_based_policy": schema.SingleNestedAttribute{
 							Computed: true,
@@ -431,7 +408,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_id": schema.StringAttribute{
-									Description: `ID of the source segment. The API looks the segment up by this ID alone; to find it by name, use the xshield_segment data source.`,
+									Description: `ID of the source segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -439,7 +416,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_name": schema.StringAttribute{
-									Description: `Name of the source segment. The API does not look the segment up by name; it fills this in from the ID.`,
+									Description: `Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -447,7 +424,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 							},
-							Description: `The source segment of this path. Set tag_based_policy_id.`,
+							Description: `The source segment of this path. Set tag_based_policy_id or tag_based_policy_name.`,
 						},
 						"src_ip": schema.StringAttribute{
 							Description: `Source IP address or CIDR range.`,
@@ -811,119 +788,6 @@ func validateTemplatePath(pathRoot path.Path, p tfTypes.MetadataPath, unknownObj
 			)
 		}
 	}
-}
-
-var templatePathSelectorIDAttributes = []struct{ selector, idAttribute, nameAttribute string }{
-	{"source_named_network", "named_network_id", "named_network_name"},
-	{"source_tag_based_policy", "tag_based_policy_id", "tag_based_policy_name"},
-	{"destination_named_network", "named_network_id", "named_network_name"},
-	{"destination_tag_based_policy", "tag_based_policy_id", "tag_based_policy_name"},
-}
-
-// Terraform proposes a null-ID selector's prior ID by list position, which may be
-// another path's, so the ID is replaced by the one state holds for that name.
-func planTemplatePathSelectorIDsByName(ctx context.Context, config, prior types.List, plan *tfsdk.Plan, diags *diag.Diagnostics) {
-	if config.IsNull() || config.IsUnknown() {
-		return
-	}
-	idsByName := map[string]map[string]map[string]bool{}
-	for _, element := range prior.Elements() {
-		held, _ := element.(types.Object)
-		for _, s := range templatePathSelectorIDAttributes {
-			selector := objectAttribute(held, s.selector)
-			id, name := stringAttribute(selector, s.idAttribute), stringAttribute(selector, s.nameAttribute)
-			if !isStringSet(id) || !isStringSet(name) {
-				continue
-			}
-			if idsByName[s.nameAttribute] == nil {
-				idsByName[s.nameAttribute] = map[string]map[string]bool{}
-			}
-			if idsByName[s.nameAttribute][name.ValueString()] == nil {
-				idsByName[s.nameAttribute][name.ValueString()] = map[string]bool{}
-			}
-			idsByName[s.nameAttribute][name.ValueString()][id.ValueString()] = true
-		}
-	}
-	for i, element := range config.Elements() {
-		configured, ok := element.(types.Object)
-		if !ok || configured.IsNull() || configured.IsUnknown() {
-			continue
-		}
-		for _, s := range templatePathSelectorIDAttributes {
-			selector := objectAttribute(configured, s.selector)
-			if selector.IsNull() || selector.IsUnknown() || !stringAttribute(selector, s.idAttribute).IsNull() {
-				continue
-			}
-			planned := types.StringNull()
-			if name := stringAttribute(selector, s.nameAttribute); name.IsUnknown() {
-				planned = types.StringUnknown()
-			} else if ids := idsByName[s.nameAttribute][name.ValueString()]; isStringSet(name) && len(ids) == 1 {
-				for id := range ids {
-					planned = types.StringValue(id)
-				}
-			}
-			diags.Append(plan.SetAttribute(ctx, path.Root("template_paths").AtListIndex(i).AtName(s.selector).AtName(s.idAttribute), planned)...)
-		}
-	}
-}
-
-// The API looks a selector up by its ID alone and rejects a path without one.
-func validateTemplatePathSelectorIDLists(config, plan types.List, diags *diag.Diagnostics) {
-	if config.IsNull() || config.IsUnknown() {
-		return
-	}
-	planned := plan.Elements()
-	for i, element := range config.Elements() {
-		configured, ok := element.(types.Object)
-		if !ok || configured.IsNull() || configured.IsUnknown() {
-			continue
-		}
-		var plannedPath types.Object
-		if i < len(planned) {
-			plannedPath, _ = planned[i].(types.Object)
-		}
-		for _, s := range templatePathSelectorIDAttributes {
-			selector := objectAttribute(configured, s.selector)
-			if selector.IsNull() || selector.IsUnknown() {
-				continue
-			}
-			if stringAttribute(selector, s.idAttribute).IsUnknown() ||
-				stringAttribute(selector, s.idAttribute).IsNull() && stringAttribute(selector, s.nameAttribute).IsUnknown() ||
-				isStringSet(stringAttribute(objectAttribute(plannedPath, s.selector), s.idAttribute)) {
-				continue
-			}
-			at := path.Root("template_paths").AtListIndex(i).AtName(s.selector)
-			diags.AddAttributeError(
-				at,
-				"Invalid template path configuration - empty selector",
-				fmt.Sprintf("%s must set %s. Without it the selector matches nothing, and the API rejects the path.", at, s.idAttribute),
-			)
-		}
-	}
-}
-
-func validateTemplatePathSelectorIDs(ctx context.Context, config tfsdk.Config, plan tfsdk.Plan, diags *diag.Diagnostics) {
-	var configured, planned types.List
-	diags.Append(config.GetAttribute(ctx, path.Root("template_paths"), &configured)...)
-	diags.Append(plan.GetAttribute(ctx, path.Root("template_paths"), &planned)...)
-	if diags.HasError() {
-		return
-	}
-	validateTemplatePathSelectorIDLists(configured, planned, diags)
-}
-
-func objectAttribute(o types.Object, name string) types.Object {
-	if v, ok := o.Attributes()[name].(types.Object); ok {
-		return v
-	}
-	return types.ObjectNull(nil)
-}
-
-func stringAttribute(o types.Object, name string) types.String {
-	if v, ok := o.Attributes()[name].(types.String); ok {
-		return v
-	}
-	return types.StringNull()
 }
 
 func (r *TemplateResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {

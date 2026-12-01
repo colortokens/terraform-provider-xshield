@@ -57,7 +57,7 @@ resource "xshield_template" "payroll_db" {
 
   # A path rule names one peer. An inbound path sets exactly one source, and an
   # outbound path exactly one destination. A segment or named network peer is
-  # set by its ID; the data sources above look the IDs up by name.
+  # set by its ID, here from the data sources above, or by its name.
   template_paths = [
     {
       direction = "inbound"
@@ -110,8 +110,8 @@ resource "xshield_template" "payroll_db" {
 Optional:
 
 - `destination_asset_id` (String) ID of the destination asset for this path.
-- `destination_named_network` (Attributes) The destination named network of this path. Set named_network_id. (see [below for nested schema](#nestedatt--template_paths--destination_named_network))
-- `destination_tag_based_policy` (Attributes) The destination segment of this path. Set tag_based_policy_id. (see [below for nested schema](#nestedatt--template_paths--destination_tag_based_policy))
+- `destination_named_network` (Attributes) The destination named network of this path. Set named_network_id or named_network_name. (see [below for nested schema](#nestedatt--template_paths--destination_named_network))
+- `destination_tag_based_policy` (Attributes) The destination segment of this path. Set tag_based_policy_id or tag_based_policy_name. (see [below for nested schema](#nestedatt--template_paths--destination_tag_based_policy))
 - `direction` (String) Whether this is an access policy template.
 - `domain` (String) Domain name for HTTP/HTTPS paths.
 - `dst_ip` (String) Whether this is an access policy template.
@@ -121,8 +121,8 @@ Optional:
 - `port_name` (String) Friendly name for the port.
 - `protocol` (String) Whether this is an access policy template.
 - `source_asset_id` (String) ID of the source asset for this path.
-- `source_named_network` (Attributes) The source named network of this path. Set named_network_id. (see [below for nested schema](#nestedatt--template_paths--source_named_network))
-- `source_tag_based_policy` (Attributes) The source segment of this path. Set tag_based_policy_id. (see [below for nested schema](#nestedatt--template_paths--source_tag_based_policy))
+- `source_named_network` (Attributes) The source named network of this path. Set named_network_id or named_network_name. (see [below for nested schema](#nestedatt--template_paths--source_named_network))
+- `source_tag_based_policy` (Attributes) The source segment of this path. Set tag_based_policy_id or tag_based_policy_name. (see [below for nested schema](#nestedatt--template_paths--source_tag_based_policy))
 - `src_ip` (String) Source IP address or CIDR range.
 - `src_process` (String) Source process name.
 - `uri` (String) URI path for HTTP/HTTPS paths.
@@ -137,8 +137,8 @@ Read-Only:
 
 Optional:
 
-- `named_network_id` (String) ID of the destination named network. The API looks the network up by this ID alone; to find it by name, use the xshield_named_network data source.
-- `named_network_name` (String) Name of the destination named network. The API does not look the network up by name; it fills this in from the ID.
+- `named_network_id` (String) ID of the destination named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.
+- `named_network_name` (String) Name of the destination named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.
 
 
 <a id="nestedatt--template_paths--destination_tag_based_policy"></a>
@@ -147,8 +147,8 @@ Optional:
 Optional:
 
 - `criteria` (String) Criteria expression for the destination segment.
-- `tag_based_policy_id` (String) ID of the destination segment. The API looks the segment up by this ID alone; to find it by name, use the xshield_segment data source.
-- `tag_based_policy_name` (String) Name of the destination segment. The API does not look the segment up by name; it fills this in from the ID.
+- `tag_based_policy_id` (String) ID of the destination segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.
+- `tag_based_policy_name` (String) Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.
 
 
 <a id="nestedatt--template_paths--source_named_network"></a>
@@ -156,8 +156,8 @@ Optional:
 
 Optional:
 
-- `named_network_id` (String) ID of the source named network. The API looks the network up by this ID alone; to find it by name, use the xshield_named_network data source.
-- `named_network_name` (String) Name of the source named network. The API does not look the network up by name; it fills this in from the ID.
+- `named_network_id` (String) ID of the source named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.
+- `named_network_name` (String) Name of the source named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.
 
 
 <a id="nestedatt--template_paths--source_tag_based_policy"></a>
@@ -166,8 +166,8 @@ Optional:
 Optional:
 
 - `criteria` (String) Criteria expression for the source segment.
-- `tag_based_policy_id` (String) ID of the source segment. The API looks the segment up by this ID alone; to find it by name, use the xshield_segment data source.
-- `tag_based_policy_name` (String) Name of the source segment. The API does not look the segment up by name; it fills this in from the ID.
+- `tag_based_policy_id` (String) ID of the source segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.
+- `tag_based_policy_name` (String) Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.
 
 
 <a id="nestedatt--template_paths--rule_hit_metrics"></a>

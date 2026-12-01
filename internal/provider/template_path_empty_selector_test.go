@@ -110,14 +110,14 @@ func TestTemplateApplyRejectsASelectorObjectWhoseIDResolvedToNull(t *testing.T) 
 			func(p *tfTypes.MetadataPath) {
 				p.SourceNamedNetwork = namedNetwork(types.StringUnknown(), types.StringUnknown())
 			},
-			"template_paths[0].source_named_network: template_paths[0].source_named_network must set named_network_id.",
+			"template_paths[0].source_named_network: template_paths[0].source_named_network must set named_network_id, as the API finds a named network by its ID alone.",
 		},
 		"source_tag_based_policy": {
 			func(p *tfTypes.MetadataPath) { p.SourceTagBasedPolicy = tagBasedPolicy(noValue, noValue, noValue) },
 			func(p *tfTypes.MetadataPath) {
 				p.SourceTagBasedPolicy = tagBasedPolicy(types.StringUnknown(), types.StringUnknown(), types.StringUnknown())
 			},
-			"template_paths[0].source_tag_based_policy: template_paths[0].source_tag_based_policy must set tag_based_policy_id.",
+			"template_paths[0].source_tag_based_policy: template_paths[0].source_tag_based_policy must set tag_based_policy_id, as the API finds a segment by its ID alone.",
 		},
 	}
 	for name, sel := range selectors {

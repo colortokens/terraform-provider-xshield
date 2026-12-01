@@ -42,7 +42,7 @@ resource "xshield_template" "payroll_db" {
 
   # A path rule names one peer. An inbound path sets exactly one source, and an
   # outbound path exactly one destination. A segment or named network peer is
-  # set by its ID; the data sources above look the IDs up by name.
+  # set by its ID, here from the data sources above, or by its name.
   template_paths = [
     {
       direction = "inbound"

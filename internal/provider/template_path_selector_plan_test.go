@@ -176,31 +176,31 @@ func TestTemplatePathSelectorWithNoIDFailsThePlan(t *testing.T) {
 		"inbound source_named_network = {}": {
 			func(p *tfTypes.MetadataPath) { p.SourceNamedNetwork = namedNetwork(noValue, noValue) },
 			"template_paths[1].source_named_network",
-			"template_paths[1].source_named_network must set named_network_id.",
+			"template_paths[1].source_named_network must set named_network_id, as the API finds a named network by its ID alone.",
 		},
 		"inbound source_named_network with only a name": {
 			func(p *tfTypes.MetadataPath) {
 				p.SourceNamedNetwork = namedNetwork(noValue, types.StringValue("office"))
 			},
 			"template_paths[1].source_named_network",
-			"template_paths[1].source_named_network must set named_network_id.",
+			"template_paths[1].source_named_network must set named_network_id, as the API finds a named network by its ID alone.",
 		},
 		"inbound source_named_network with an empty id": {
 			func(p *tfTypes.MetadataPath) { p.SourceNamedNetwork = namedNetwork(types.StringValue(""), noValue) },
 			"template_paths[1].source_named_network",
-			"template_paths[1].source_named_network must set named_network_id.",
+			"template_paths[1].source_named_network must set named_network_id, as the API finds a named network by its ID alone.",
 		},
 		"inbound source_tag_based_policy = {}": {
 			func(p *tfTypes.MetadataPath) { p.SourceTagBasedPolicy = tagBasedPolicy(noValue, noValue, noValue) },
 			"template_paths[1].source_tag_based_policy",
-			"template_paths[1].source_tag_based_policy must set tag_based_policy_id.",
+			"template_paths[1].source_tag_based_policy must set tag_based_policy_id, as the API finds a segment by its ID alone.",
 		},
 		"inbound source_tag_based_policy with only a name and criteria": {
 			func(p *tfTypes.MetadataPath) {
 				p.SourceTagBasedPolicy = tagBasedPolicy(noValue, types.StringValue("web"), types.StringValue("role = web"))
 			},
 			"template_paths[1].source_tag_based_policy",
-			"template_paths[1].source_tag_based_policy must set tag_based_policy_id.",
+			"template_paths[1].source_tag_based_policy must set tag_based_policy_id, as the API finds a segment by its ID alone.",
 		},
 		"outbound destination_named_network = {}": {
 			func(p *tfTypes.MetadataPath) {
@@ -208,7 +208,7 @@ func TestTemplatePathSelectorWithNoIDFailsThePlan(t *testing.T) {
 				p.DestinationNamedNetwork = namedNetwork(noValue, noValue)
 			},
 			"template_paths[1].destination_named_network",
-			"template_paths[1].destination_named_network must set named_network_id.",
+			"template_paths[1].destination_named_network must set named_network_id, as the API finds a named network by its ID alone.",
 		},
 		"outbound destination_tag_based_policy = {}": {
 			func(p *tfTypes.MetadataPath) {
@@ -216,7 +216,7 @@ func TestTemplatePathSelectorWithNoIDFailsThePlan(t *testing.T) {
 				p.DestinationTagBasedPolicy = tagBasedPolicy(noValue, noValue, noValue)
 			},
 			"template_paths[1].destination_tag_based_policy",
-			"template_paths[1].destination_tag_based_policy must set tag_based_policy_id.",
+			"template_paths[1].destination_tag_based_policy must set tag_based_policy_id, as the API finds a segment by its ID alone.",
 		},
 	}
 	for name, c := range cases {
