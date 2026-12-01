@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
 var _ resource.ResourceWithModifyPlan = &TemplateResource{}
@@ -47,7 +48,7 @@ func (r *TemplateResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	planned = planTemplatePathSelectors(ctx, r.client, config, prior, planned, &resp.Diagnostics)
+	planned = planTemplatePaths(ctx, r.client, config, prior, planned, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -124,9 +125,12 @@ type unresolvedSelector struct {
 	name     string
 }
 
-// planTemplatePathSelectors returns the planned template_paths with each configured selector planned from its own ID or
-// name, and each selector the configuration leaves out planned null, as Update sends none.
-func planTemplatePathSelectors(ctx context.Context, client *sdk.Xshield, config, prior, planned types.List, diags *diag.Diagnostics) types.List {
+var templatePathPeers = []string{"source_asset_id", "src_ip", "destination_asset_id", "dst_ip", "domain"}
+
+// planTemplatePaths returns the planned template_paths with each configured selector planned from its own ID or name,
+// each selector and peer the configuration leaves out planned null, as Update sends none, and each other attribute it
+// leaves out planned from the held path with the same rule.
+func planTemplatePaths(ctx context.Context, client *sdk.Xshield, config, prior, planned types.List, diags *diag.Diagnostics) types.List {
 	if config.IsNull() || config.IsUnknown() || planned.IsNull() || planned.IsUnknown() || len(config.Elements()) != len(planned.Elements()) {
 		return planned
 	}
@@ -140,6 +144,11 @@ func planTemplatePathSelectors(ctx context.Context, client *sdk.Xshield, config,
 			continue
 		}
 		attributes := maps.Clone(plannedPath.Attributes())
+		for _, peer := range templatePathPeers {
+			if value, ok := configured.Attributes()[peer]; ok && value.IsNull() {
+				attributes[peer] = types.StringNull()
+			}
+		}
 		for _, s := range templatePathSelectors {
 			configuredSelector := objectAttribute(configured, s.selector)
 			selectorType, _ := plannedPath.AttributeTypes(ctx)[s.selector].(types.ObjectType)
@@ -161,7 +170,53 @@ func planTemplatePathSelectors(ctx context.Context, client *sdk.Xshield, config,
 	if client != nil {
 		resolveSelectorsByName(ctx, client, held, config, prior, elements, unresolved, diags)
 	}
+	planFromHeldPaths(ctx, config, prior, elements)
 	return types.ListValueMust(planned.ElementType(ctx), elements)
+}
+
+// planFromHeldPaths plans each attribute a path leaves unset, such as its ID, from the held path with the same rule,
+// unknown when none has it, and its hit metrics null: Terraform proposes them from the path at the same list position.
+func planFromHeldPaths(ctx context.Context, config, prior types.List, elements []attr.Value) {
+	heldByKey := map[string]types.Object{}
+	for _, element := range prior.Elements() {
+		if heldPath, ok := pathModel(ctx, element); ok {
+			if key := templatePathKey(heldPath); heldByKey[key].IsNull() {
+				heldByKey[key], _ = element.(types.Object)
+			}
+		}
+	}
+	for i, element := range config.Elements() {
+		configured, _ := element.(types.Object)
+		plannedPath, _ := elements[i].(types.Object)
+		plannedModel, ok := pathModel(ctx, plannedPath)
+		if !ok || configured.IsNull() || configured.IsUnknown() {
+			continue
+		}
+		key := templatePathKey(plannedModel)
+		held, isHeld := heldByKey[key]
+		delete(heldByKey, key)
+		attributes := maps.Clone(plannedPath.Attributes())
+		for name, value := range configured.Attributes() {
+			if !value.IsNull() || slices.Contains(templatePathPeers, name) || slices.ContainsFunc(templatePathSelectors, func(s templatePathSelector) bool { return s.selector == name }) {
+				continue
+			}
+			typ := plannedPath.AttributeTypes(ctx)[name]
+			switch objectType, isObject := typ.(types.ObjectType); {
+			case isHeld:
+				attributes[name] = held.Attributes()[name]
+			case isObject:
+				attributes[name] = types.ObjectNull(objectType.AttrTypes)
+			default:
+				attributes[name] = unknownValue(ctx, typ)
+			}
+		}
+		elements[i] = types.ObjectValueMust(plannedPath.AttributeTypes(ctx), attributes)
+	}
+}
+
+func unknownValue(ctx context.Context, typ attr.Type) attr.Value {
+	value, _ := typ.ValueFromTerraform(ctx, tftypes.NewValue(typ.TerraformType(ctx), tftypes.UnknownValue))
+	return value
 }
 
 // resolveSelectorsByName looks up in Xshield each name state holds no selector for. A name Xshield has gives its ID. A
@@ -197,8 +252,8 @@ func resolveSelectorsByName(ctx context.Context, client *sdk.Xshield, held heldS
 		kept, ok := keptSelector(ctx, config, prior, elements, u)
 		if !ok {
 			diags.AddAttributeError(at, fmt.Sprintf("No %s by that name", u.selector.kind),
-				fmt.Sprintf("%s: no %s is named %q in Xshield, and this template holds none at this path to keep. Set %s to the name of a %s Xshield has, or set %s.",
-					at, u.selector.kind, u.name, u.selector.nameAttribute, u.selector.kind, u.selector.idAttribute))
+				fmt.Sprintf("%s: no %s is named %q in Xshield, and this path matches no single %s the template holds. Set %s to the name of a %s Xshield has, or set %s.",
+					at, u.selector.kind, u.name, u.selector.kind, u.selector.nameAttribute, u.selector.kind, u.selector.idAttribute))
 			continue
 		}
 		id, name := stringAttribute(kept, u.selector.idAttribute).ValueString(), stringAttribute(kept, u.selector.nameAttribute).ValueString()
@@ -221,7 +276,7 @@ func setPlannedSelectorID(ctx context.Context, elements []attr.Value, u unresolv
 }
 
 // keptSelector is the one selector state holds on a path otherwise identical to the configured one, whose ID no
-// configured selector plans and whose name none names.
+// configured selector plans and whose name none names, when no other configured path new to the template could be it.
 func keptSelector(ctx context.Context, config, prior types.List, elements []attr.Value, u unresolvedSelector) (types.Object, bool) {
 	configuredPath, ok := pathModel(ctx, config.Elements()[u.index])
 	if !ok {
@@ -262,7 +317,20 @@ func keptSelector(ctx context.Context, config, prior types.List, elements []attr
 	if len(kept) != 1 {
 		return types.Object{}, false
 	}
-	return kept[0], true
+	heldKeys := map[string]bool{}
+	for _, element := range prior.Elements() {
+		if heldPath, ok := pathModel(ctx, element); ok {
+			heldKeys[templatePathKey(heldPath)] = true
+		}
+	}
+	claimants := 0
+	for _, element := range elements {
+		if plannedPath, ok := pathModel(ctx, element); ok && !heldKeys[templatePathKey(plannedPath)] &&
+			templatePathKeyApartFrom(plannedPath, u.selector.selector) == want {
+			claimants++
+		}
+	}
+	return kept[0], claimants == 1
 }
 
 func pathModel(ctx context.Context, element attr.Value) (tfTypes.MetadataPath, bool) {

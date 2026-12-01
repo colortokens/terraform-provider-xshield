@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
@@ -38,7 +39,9 @@ func modifyTemplatePlan(t *testing.T, client *sdk.Xshield, prior *TemplateResour
 	}, &resp)
 	var planned TemplateResourceModel
 	if !resp.Diagnostics.HasError() {
-		resp.Diagnostics.Append(resp.Plan.Get(ctx, &planned)...)
+		var object types.Object
+		resp.Diagnostics.Append(resp.Plan.Get(ctx, &object)...)
+		resp.Diagnostics.Append(object.As(ctx, &planned, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
 	}
 	return resp.Diagnostics, planned
 }
@@ -123,7 +126,7 @@ func TestTemplatePathSelectorNamingNothingFailsWithTheCause(t *testing.T) {
 		held.Port = types.StringValue("5432")
 		prior := templateWithPaths(held)
 		diags, _ := modifyTemplatePlan(t, client, &prior, templateWithPaths(configured), templateWithPaths(configured))
-		if msg := messagesOf(diags); diags.ErrorsCount() != 1 || diags.WarningsCount() != 0 || !strings.Contains(msg, "holds none at this path") {
+		if msg := messagesOf(diags); diags.ErrorsCount() != 1 || diags.WarningsCount() != 0 || !strings.Contains(msg, "matches no single segment the template holds") {
 			t.Errorf("diagnostics:\n%s\nwant one error and no kept segment", msg)
 		}
 	})
@@ -255,4 +258,77 @@ func TestTemplatePathNamedNetworkSelectorIsFoundByName(t *testing.T) {
 			t.Errorf("diagnostics:\n%s\nwant one error naming the ambiguity", msg)
 		}
 	})
+}
+
+// A new path with a misspelt name never takes the segment of a path whose configuration now names another.
+func TestTemplatePathMisspeltNewPathNeverTakesTheSegmentAnotherPathLeft(t *testing.T) {
+	payroll := inboundSegmentPath("h-1", tagBasedPolicy(types.StringValue(payrollSegmentID), types.StringValue("payroll-app"), noValue))
+	prior := templateWithPaths(payroll)
+	moved, misspelt := pathWithDirection("inbound"), pathWithDirection("inbound")
+	moved.Port, misspelt.Port = payroll.Port, payroll.Port
+	moved.SourceTagBasedPolicy = tagBasedPolicy(noValue, types.StringValue("billing-app"), noValue)
+	misspelt.SourceTagBasedPolicy = tagBasedPolicy(noValue, types.StringValue("billing-ap"), noValue)
+	client, _ := newLookupClient(t, `{"items":[{"tagBasedPolicyId":"`+billingSegmentID+`","tagBasedPolicyName":"billing-app"}]}`)
+
+	diags, _ := modifyTemplatePlan(t, client, &prior, templateWithPaths(moved, misspelt), templateWithPaths(payroll, misspelt))
+
+	if msg := messagesOf(diags); diags.ErrorsCount() != 1 || diags.WarningsCount() != 0 || !strings.Contains(msg, `no segment is named "billing-ap"`) {
+		t.Errorf("diagnostics:\n%s\nwant one error for the misspelt name and no kept segment", msg)
+	}
+}
+
+func plannedPathAttribute(t *testing.T, planned tftypes.Value, i int, name string) tftypes.Value {
+	t.Helper()
+	v, _, err := tftypes.WalkAttributePath(planned, tftypes.NewAttributePath().
+		WithAttributeName("template_paths").WithElementKeyInt(i).WithAttributeName(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(tftypes.Value)
+}
+
+// A path inserted ahead of a held one plans nothing of the held path, and the held path keeps its own ID and port name.
+func TestTemplatePathInsertedAheadOfAHeldPathPlansNothingOfIt(t *testing.T) {
+	held := inboundSegmentPath("h-1", tagBasedPolicy(types.StringValue(payrollSegmentID), types.StringValue("payroll-app"), types.StringValue("app = payroll")))
+	held.PortName = types.StringValue("mysql")
+	held.SrcProcess = types.StringValue("mysqld")
+	prior := templateWithPaths(held)
+
+	inserted := pathWithDirection("inbound")
+	inserted.Port = types.StringValue("5432")
+	inserted.SrcIP = types.StringValue("10.0.0.1")
+	configuredHeld := pathWithDirection("inbound")
+	configuredHeld.SrcProcess = held.SrcProcess
+	configuredHeld.SourceTagBasedPolicy = tagBasedPolicy(types.StringValue(payrollSegmentID), noValue, noValue)
+	config := templateWithPaths(inserted, configuredHeld)
+	config.ID = types.StringNull()
+
+	proposedInserted := held
+	proposedInserted.Port, proposedInserted.SrcIP = inserted.Port, inserted.SrcIP
+	proposedHeld := configuredHeld
+	proposedHeld.ID, proposedHeld.PortName = types.StringUnknown(), types.StringUnknown()
+	proposed := templateWithPaths(proposedInserted, proposedHeld)
+
+	validateErrs, planErrs, planned := templatePlan{&prior, &config, &proposed}.run(t)
+	if len(validateErrs) > 0 || len(planErrs) > 0 {
+		t.Fatalf("validate errors = %q, plan errors = %q; want none", validateErrs, planErrs)
+	}
+	for _, name := range []string{"id", "port_name"} {
+		if got := plannedPathAttribute(t, planned, 0, name); got.IsKnown() {
+			t.Errorf("inserted path planned %s = %v, want unknown: it is the held path's", name, got)
+		}
+	}
+	for _, name := range []string{"source_tag_based_policy", "rule_hit_metrics"} {
+		if got := plannedPathAttribute(t, planned, 0, name); !got.IsNull() {
+			t.Errorf("inserted path planned %s = %v, want null", name, got)
+		}
+	}
+	for name, want := range map[string]string{"id": "h-1", "port_name": "mysql"} {
+		if got := plannedPathAttribute(t, planned, 1, name); !got.Equal(tftypes.NewValue(tftypes.String, want)) {
+			t.Errorf("held path planned %s = %v, want %q", name, got, want)
+		}
+	}
+	if got := plannedPathAttribute(t, planned, 1, "src_ip"); !got.IsNull() {
+		t.Errorf("held path planned src_ip = %v, want null as its configuration sets none", got)
+	}
 }
