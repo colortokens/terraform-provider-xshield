@@ -35,7 +35,7 @@ variable "enable_exclusive_rules" {
 }
 
 variable "customer_network_security_groups_in_code" {
-  description = "No longer read; accepted so a configuration that sets it still plans. The module writes Xshield's rules into every group of yours that takes them, including one whose rules a configuration of yours declares inline, and Xshield infers from its observations what that configuration does to them."
+  description = "Resource IDs of network security groups of yours whose rules a Terraform configuration declares inline. Xshield writes a workload's rules into the group of yours at the level its enforcement scope names, and this module adds them to the group as rule resources. An apply of inline rules writes the group as a whole, removing every rule it does not declare, so for a group listed here the module adds nothing: its configuration passes its rules through the xshield_azure_security_rules data source and declares the rules that come back."
   type        = set(string)
   default     = []
   nullable    = false

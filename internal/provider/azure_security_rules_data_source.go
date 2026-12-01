@@ -96,10 +96,12 @@ func (d *azureSecurityRulesDataSource) Schema(ctx context.Context, req datasourc
 			"a workload's rules into the group of yours on the network interface its enforcement scope names, or on its subnet for a " +
 			"subnet scope or an interface that cannot take a group; each rule names only the workload's own addresses, so your rules " +
 			"still decide the traffic of everything else the group covers. The `azure` enforcement module adds them to your group as " +
-			"rules of their own, whatever your configuration declares. Where your configuration declares the group's rules inline, which " +
-			"removes every rule it does not declare, pass those rules here as `declared_security_rules`, the rules the group holds as " +
-			"`current_security_rules`, and give the group `security_rules` in their place, so its apply keeps Xshield's rules at the " +
-			"priorities the module gives them. Give the group's resource ID as a string: the group's own `id` would make the group depend " +
+			"rules of their own. Where your configuration declares the group's rules inline, which removes every rule it does not " +
+			"declare, pass those rules here as `declared_security_rules`, the rules the group holds as `current_security_rules`, give " +
+			"the group `security_rules` in their place, and list the group in the module's `customer_network_security_groups_in_code`, " +
+			"so your configuration alone writes the group and its apply keeps Xshield's rules at the priorities they hold. A group has " +
+			"one writer: a write of it as a whole landing during the module's apply could leave a workload's deny there without its " +
+			"allows. Give the group's resource ID as a string: the group's own `id` would make the group depend " +
 			"on the rules it is given. Where your declared rules leave too few priorities free ahead of them, for Xshield's rules or for " +
 			"workloads Xshield refused with `NO_FREE_PRIORITY` for want of room there, `security_rules` moves them up, in their order, by " +
 			"as few priorities as those rules need, which your plan shows; the plan fails where Xshield's rules placed now would pass " +

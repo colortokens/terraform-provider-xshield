@@ -54,9 +54,10 @@ check "xshield_published" {
 # A resource group holds one network security group per name, whatever its region, so the name of each group the last
 # receipt does not hold is looked up, and a group already holding it stops the plan unless it carries Xshield's
 # ct:delivery tag: one an apply created before it failed without a receipt, or whose state was lost. azurerm would
-# otherwise refuse the group and suggest importing the holder, which would give a group of yours Xshield's rules.
+# otherwise refuse the group and suggest importing the holder, which would give a group of yours Xshield's rules. Its
+# notices also name groups of yours that something writes as a whole.
 data "xshield_azure_enforcement_status" "this" {
-  count = local.snap.published && length(local.snap.network_security_groups) > 0 ? 1 : 0
+  count = local.snap.published && length(local.snap.network_security_groups) + length(local.snap.customer_network_security_groups) > 0 ? 1 : 0
 
   cloud_account_id = local.subscription_id
   region           = var.region
@@ -384,8 +385,25 @@ resource "azurerm_subnet_network_security_group_association" "this" {
   network_security_group_id = each.value.network_security_group_id
 }
 
+# A group's rules have one writer. A write of the group as a whole, such as an apply of a configuration declaring its rules
+# inline, sets every rule, so one landing between this apply's writes of a workload's allows and of its deny would leave
+# the deny without them. A group listed as declared in code takes Xshield's rules from its configuration alone, through
+# xshield_azure_security_rules, and this module adds none to it.
 locals {
-  customer_network_security_groups_wanted = local.snap.customer_network_security_groups
+  customer_network_security_groups_in_code = toset([for id in var.customer_network_security_groups_in_code : lower(id)])
+  customer_network_security_groups_wanted  = { for key, group in local.snap.customer_network_security_groups : key => group if !contains(local.customer_network_security_groups_in_code, lower(group.id)) }
+  customer_groups_written_whole = sort(distinct([
+    for notice in try(data.xshield_azure_enforcement_status.this[0].notices, []) : notice.group
+    if contains(["customerGroupRulesRemoved", "customerGroupCarriedByYourCode", "customerGroupCarryBehind"], notice.code)
+    && contains([for group in values(local.customer_network_security_groups_wanted) : lower(group.name)], lower(coalesce(notice.group, "-")))
+  ]))
+}
+
+check "xshield_customer_groups_written_whole" {
+  assert {
+    condition     = length(local.customer_groups_written_whole) == 0
+    error_message = "Something writes these network security groups of yours as a whole, such as an apply of a configuration declaring their rules inline, while this module adds Xshield's rules to them: ${join(", ", local.customer_groups_written_whole)}. Such a write landing during this module's apply can leave a workload's deny in place without its allows. Declare each group's rules through xshield_azure_security_rules and list its resource ID in customer_network_security_groups_in_code, so its configuration is its only writer."
+  }
 }
 
 # A group of yours can be deleted before discovery tells Xshield, so it is read, and given rules, only while Azure lists it.
@@ -508,6 +526,27 @@ removed {
 
   lifecycle {
     destroy = false
+  }
+}
+
+# A plan of the version this workspace last applied finds every rule of Xshield's it holds already written, so a rule in a
+# group of yours that is named as Xshield's and that this version does not write is held by no rule resource: one the
+# upgrade above forgot, or one written outside this workspace. No apply removes it.
+locals {
+  last_applied_version        = try(data.xshield_azure_enforcement_status.this[0].applied_version, null)
+  customer_security_rule_keys = toset([for key in keys(local.customer_security_rules) : lower(key)])
+  unwritten_customer_security_rules = local.last_applied_version != local.snap.version ? [] : sort(flatten([
+    for key, group in data.azurerm_network_security_group.customer : [
+      for rule in group.security_rule : "${rule.name} in ${group.name}"
+      if !contains(local.customer_security_rule_keys, lower("${key}/${rule.name}")) && (startswith(rule.name, "CT-Rule-") || startswith(rule.name, "CT-Test-Rule-"))
+    ]
+  ]))
+}
+
+check "xshield_customer_rules_written" {
+  assert {
+    condition     = length(local.unwritten_customer_security_rules) == 0
+    error_message = "These rules in groups of yours are named as Xshield's, but the version this workspace applied does not write them, so no apply removes them unless this plan shows their removal: ${join(", ", local.unwritten_customer_security_rules)}. Each keeps allowing or denying what an earlier version did. Delete each one, after checking that no configuration of yours declares it."
   }
 }
 

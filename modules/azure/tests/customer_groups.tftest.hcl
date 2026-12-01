@@ -173,7 +173,7 @@ run "the_rules_are_numbered_from_the_snapshot_this_run_applies_and_the_rules_you
   }
 }
 
-run "a_group_listed_as_declared_in_code_still_gets_every_rule_from_the_module" {
+run "a_group_whose_configuration_declares_its_rules_inline_is_left_to_it" {
   command = plan
 
   variables {
@@ -181,11 +181,115 @@ run "a_group_listed_as_declared_in_code_still_gets_every_rule_from_the_module" {
   }
 
   assert {
-    condition = (sort(keys(azurerm_network_security_rule.customer_allow)) == tolist([
-      "customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face",
-      "customer-nsg-5b8ff476f40c/CT-Rule-Allow-89dbc7f62dbc",
-    ]) && keys(azurerm_network_security_rule.customer_deny) == ["customer-nsg-5b8ff476f40c/CT-Rule-Deny-93ef773b5a07"])
-    error_message = "The module must keep writing Xshield's rules into a group whatever its configuration declares, so no apply of that configuration leaves a workload without them."
+    condition = (length(data.azurerm_network_security_group.customer) == 0 && length(data.xshield_azure_security_rules.customer) == 0
+      && length(azurerm_network_security_rule.customer_allow) + length(azurerm_network_security_rule.customer_deny) == 0
+    && output.customer_security_rule_adoptions == { allow = {}, deny = {} })
+    error_message = "A group listed as declared in code, whatever the case of its ID, must get no rule resource and nothing to adopt: its configuration is the group's only writer, as a write of the group as a whole removes the rules it does not declare."
+  }
+}
+
+run "a_group_of_yours_xshield_saw_written_whole_is_named_until_it_is_listed" {
+  command = plan
+
+  override_data {
+    target = data.xshield_azure_enforcement_status.this[0]
+    values = {
+      applied_network_security_groups = {}
+      notices = [
+        { code = "customerGroupRulesRemoved", reason = null, asset_id = null, asset_name = null, group = "NSG-SNET-OWNER", since = "2026-11-30T10:00:00Z", message = "A write of nsg-snet-owner as a whole took Xshield's rules out." },
+        { code = "customerGroupRulesRemoved", reason = null, asset_id = null, asset_name = null, group = "nsg-not-given-rules", since = "2026-11-30T10:00:00Z", message = "A write of nsg-not-given-rules as a whole took Xshield's rules out." },
+      ]
+    }
+  }
+
+  expect_failures = [check.xshield_customer_groups_written_whole]
+
+  assert {
+    condition     = local.customer_groups_written_whole == tolist(["NSG-SNET-OWNER"])
+    error_message = "Only a group this module adds rules to, matched whatever its case, must be named."
+  }
+}
+
+run "a_group_written_whole_and_listed_as_declared_in_code_is_not_named" {
+  command = plan
+
+  variables {
+    customer_network_security_groups_in_code = ["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-snet-owner"]
+  }
+
+  override_data {
+    target = data.xshield_azure_enforcement_status.this[0]
+    values = {
+      applied_network_security_groups = {}
+      notices = [
+        { code = "customerGroupCarryBehind", reason = null, asset_id = null, asset_name = null, group = "nsg-snet-owner", since = "2026-11-30T10:00:00Z", message = "The latest write of nsg-snet-owner kept an earlier version's rules." },
+      ]
+    }
+  }
+
+  assert {
+    condition     = length(local.customer_groups_written_whole) == 0
+    error_message = "A group its configuration writes alone must not be named."
+  }
+}
+
+run "a_rule_of_xshields_the_applied_version_does_not_write_is_named" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_network_security_group.customer["customer-nsg-5b8ff476f40c"]
+    values = {
+      security_rule = [
+        { name = "allow-ssh", priority = 300, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "22", destination_port_ranges = [], source_address_prefix = "VirtualNetwork", source_address_prefixes = [], destination_address_prefix = "*", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+        { name = "CT-Rule-Allow-89dbc7f62dbc", priority = 110, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "443", destination_port_ranges = [], source_address_prefix = "10.0.0.0/8", source_address_prefixes = [], destination_address_prefix = "10.1.0.4/32", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+        { name = "CT-Rule-Allow-0a1b2c3d4e5f", priority = 120, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "22", destination_port_ranges = [], source_address_prefix = "10.0.0.0/8", source_address_prefixes = [], destination_address_prefix = "10.1.0.4/32", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+      ]
+    }
+  }
+
+  override_data {
+    target = data.xshield_azure_enforcement_status.this[0]
+    values = {
+      applied_version                 = "v44"
+      applied_network_security_groups = {}
+      notices                         = []
+    }
+  }
+
+  expect_failures = [check.xshield_customer_rules_written]
+
+  assert {
+    condition     = local.unwritten_customer_security_rules == tolist(["CT-Rule-Allow-0a1b2c3d4e5f in nsg-snet-owner"])
+    error_message = "Only the Xshield rule the version this workspace applied does not write must be named, not a rule of yours or one it writes."
+  }
+}
+
+run "a_rule_the_version_being_applied_drops_is_not_named" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_network_security_group.customer["customer-nsg-5b8ff476f40c"]
+    values = {
+      security_rule = [
+        { name = "allow-ssh", priority = 300, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "22", destination_port_ranges = [], source_address_prefix = "VirtualNetwork", source_address_prefixes = [], destination_address_prefix = "*", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+        { name = "CT-Rule-Allow-89dbc7f62dbc", priority = 110, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "443", destination_port_ranges = [], source_address_prefix = "10.0.0.0/8", source_address_prefixes = [], destination_address_prefix = "10.1.0.4/32", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+        { name = "CT-Rule-Allow-0a1b2c3d4e5f", priority = 120, direction = "Inbound", access = "Allow", protocol = "Tcp", description = "", source_port_range = "*", source_port_ranges = [], destination_port_range = "22", destination_port_ranges = [], source_address_prefix = "10.0.0.0/8", source_address_prefixes = [], destination_address_prefix = "10.1.0.4/32", destination_address_prefixes = [], source_application_security_group_ids = [], destination_application_security_group_ids = [] },
+      ]
+    }
+  }
+
+  override_data {
+    target = data.xshield_azure_enforcement_status.this[0]
+    values = {
+      applied_version                 = "v43"
+      applied_network_security_groups = {}
+      notices                         = []
+    }
+  }
+
+  assert {
+    condition     = length(local.unwritten_customer_security_rules) == 0
+    error_message = "A rule the planned version no longer writes is removed by this apply when the workspace holds it, so it must not be named."
   }
 }
 

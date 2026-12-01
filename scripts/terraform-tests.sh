@@ -2,7 +2,7 @@
 # Runs terraform test in every module and example that has tests, against a provider built from this
 # checkout. Both providers are mocked, so no tenant or AWS account is needed.
 #
-# recovery/, recovery-azure/, handover/, handover-azure/ and modules/aws/apply-order/ hold files for a workspace rather than a workspace,
+# recovery/, recovery-azure/, handover/, handover-azure/, modules/aws/apply-order/ and modules/azure/apply-order/ hold files for a workspace rather than a workspace,
 # so each runs in a copy set up as its test file says. modules/aws/apply-order/upgrade needs the module
 # version upgraded from, which is not in this repository, so it is left to run by hand.
 set -euo pipefail
@@ -57,6 +57,12 @@ mkdir -p "$apply_order"
 cp modules/aws/*.tf modules/aws/apply-order/apply_order_override.tf "$apply_order/"
 cp -R modules/aws/apply-order/tests "$apply_order/"
 dirs+=("$apply_order")
+
+azure_apply_order="$scratch/azure-apply-order"
+mkdir -p "$azure_apply_order"
+cp modules/azure/*.tf modules/azure/apply-order/apply_order_override.tf "$azure_apply_order/"
+cp -R modules/azure/apply-order/tests "$azure_apply_order/"
+dirs+=("$azure_apply_order")
 
 failed=()
 for d in "${dirs[@]}"; do

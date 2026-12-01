@@ -56,7 +56,7 @@ output "kept_subnet_association_imports" {
 }
 
 output "customer_security_rule_adoptions" {
-  description = "As customer_security_rule_imports, for the rules of Xshield's a group of yours holds now: those a configuration of yours declaring the group's rules inline wrote before this module, which Azure refuses it to create again, and every rule a workspace held before the module split them into customer_allow and customer_deny. The enforcement-azure example imports them from here, which does nothing for a rule this workspace's state holds already."
+  description = "As customer_security_rule_imports, for the rules of Xshield's a group of yours holds now: those a configuration of yours declaring the group's rules inline wrote while the group was listed in customer_network_security_groups_in_code, which Azure refuses this module to create again, and every rule a workspace held before the module split them into customer_allow and customer_deny. The enforcement-azure example imports them from here, which does nothing for a rule this workspace's state holds already."
   value = {
     for resource, rules in { allow = local.customer_allow_rules, deny = local.customer_deny_rules } : resource => {
       for key, rule in rules : key => "${local.customer_network_security_groups[split("/", key)[0]].id}/securityRules/${rule.name}"

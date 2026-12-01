@@ -1,4 +1,5 @@
-# A group whose rules are declared inline holds only those, so declare them through this data source.
+# A group whose rules are declared inline holds only those, so declare them through this data source, and list the group
+# in the azure enforcement module's customer_network_security_groups_in_code so this configuration alone writes it.
 locals {
   app_rules = [
     {
@@ -26,7 +27,7 @@ data "xshield_azure_security_rules" "app" {
   version                   = data.xshield_azure_enforcement_status.this.applied_version
 }
 
-# Keeps Xshield's rules at the priorities the enforcement module gave them.
+# Keeps Xshield's rules at the priorities they hold.
 data "azurerm_network_security_group" "app" {
   name                = "nsg-app"
   resource_group_name = "rg-net"
