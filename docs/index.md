@@ -237,6 +237,8 @@ Set `tenancy_id` and `user_id` to the tenancy ID and the service account's user 
 }
 ```
 
+Both claims hold for every run of the workspace, speculative plans included: a plan queued from a pull request exchanges for the service account's role, and any provider or data source the pull request adds can read the token. Give the service account only the role the workspace's applies need, and do not run speculative plans of pull requests from people who may not apply. Turn them off on the workspace, or plan pull requests in a separate workspace whose service account has a read-only role.
+
 ```terraform
 # The workspace sets TFC_WORKLOAD_IDENTITY_AUDIENCE_XSHIELD, so each run carries
 # TFC_WORKLOAD_IDENTITY_TOKEN_XSHIELD.
@@ -346,6 +348,8 @@ xshield-plan:
 **Create:** an Azure Resource Manager service connection that uses workload identity federation, and allow the pipeline to use it. In the step that runs Terraform, map `SYSTEM_ACCESSTOKEN` from `$(System.AccessToken)` and set `XSHIELD_ADO_SERVICE_CONNECTION_ID` to the service connection's ID. The provider requests the service connection's token whenever it exchanges.
 
 **Trust:** the issuer and subject identifier shown on the service connection, and audience `api://AzureADTokenExchange`, which Azure DevOps sets on every such token.
+
+Every token of an Azure Resource Manager service connection has that audience, and Microsoft Entra ID accepts it from any app registration that trusts the service connection. Create a service connection for Xshield alone, whose app registration holds no Azure role assignments, and allow only the pipelines that run Terraform to use it.
 
 ```terraform
 # The step maps SYSTEM_ACCESSTOKEN and sets XSHIELD_ADO_SERVICE_CONNECTION_ID.
