@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,11 +18,14 @@ const (
 	jwtTokenType           = "urn:ietf:params:oauth:token-type:jwt"
 	tokenEndpointPath      = "/api/auth/oauth/token"
 
-	renewBeforeExpiry = 60 * time.Second
+	renewBeforeExpiry       = 60 * time.Second
+	shortestUsableRemainder = 10 * time.Second
+	renewalRetryDelay       = 5 * time.Second
 )
 
 // Exchanger holds the service account's Xshield access token and exchanges a fresh OIDC token for a new one
-// when less than a minute of it remains, or when Xshield stops accepting it.
+// when less than a minute, or half its lifetime, remains, or when Xshield stops accepting it. While a renewal
+// fails, the access token held is used until its last seconds.
 type Exchanger struct {
 	tokenURL         string
 	tenancyID        string
@@ -33,6 +37,7 @@ type Exchanger struct {
 	mu        sync.Mutex
 	token     string
 	expiresAt time.Time
+	renewAt   time.Time
 }
 
 func NewExchanger(serverURL, tenancyID, serviceAccountID string, subjectTokens SubjectTokenSource, client *http.Client) *Exchanger {
@@ -49,10 +54,16 @@ func NewExchanger(serverURL, tenancyID, serviceAccountID string, subjectTokens S
 func (e *Exchanger) AccessToken(ctx context.Context) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.token != "" && e.now().Add(renewBeforeExpiry).Before(e.expiresAt) {
+	now := e.now()
+	if e.token != "" && now.Before(e.renewAt) {
 		return e.token, nil
 	}
-	return e.exchange(ctx)
+	token, err := e.exchange(ctx)
+	if err != nil && e.token != "" && now.Add(shortestUsableRemainder).Before(e.expiresAt) {
+		e.renewAt = now.Add(renewalRetryDelay)
+		return e.token, nil
+	}
+	return token, err
 }
 
 // Invalidate drops token if it is still the one held, so the next AccessToken exchanges again. A token another
@@ -77,7 +88,6 @@ type tokenErrorResponse struct {
 }
 
 func (e *Exchanger) exchange(ctx context.Context) (string, error) {
-	e.token = ""
 	subjectToken, err := e.subjectTokens.SubjectToken(ctx)
 	if err != nil {
 		return "", err
@@ -110,6 +120,11 @@ func (e *Exchanger) exchange(ctx context.Context) (string, error) {
 		if refusal.Error == "" {
 			reason = res.Status
 		}
+		if expiry, readable := unverifiedExpiry(subjectToken); readable && !e.now().Before(expiry) {
+			return "", fmt.Errorf("Xshield did not exchange the OIDC token for an access token of service account %s (%s): the OIDC "+
+				"token expired at %s. The platform that issues it must issue a fresh one, and a token file must be rewritten before "+
+				"the token in it expires", e.serviceAccountID, reason, expiry.UTC().Format(time.RFC3339))
+		}
 		return "", fmt.Errorf("Xshield did not exchange the OIDC token for an access token of service account %s (%s). Check that the "+
 			"service account is active and that one of its federation trusts names the token's issuer and audience, and matches its "+
 			"subject and claims exactly", e.serviceAccountID, reason)
@@ -121,9 +136,34 @@ func (e *Exchanger) exchange(ctx context.Context) (string, error) {
 	if issued.AccessToken == "" || !strings.EqualFold(issued.TokenType, "Bearer") || issued.ExpiresIn <= 0 {
 		return "", fmt.Errorf("Xshield's token response has no bearer access token with a lifetime")
 	}
+	lifetime := time.Duration(issued.ExpiresIn) * time.Second
 	e.token = issued.AccessToken
-	e.expiresAt = e.now().Add(time.Duration(issued.ExpiresIn) * time.Second)
+	e.expiresAt = e.now().Add(lifetime)
+	e.renewAt = e.expiresAt.Add(-min(renewBeforeExpiry, lifetime/2))
 	return e.token, nil
+}
+
+// unverifiedExpiry reads the exp claim of a JWT without checking its signature, only to explain a refusal.
+func unverifiedExpiry(token string) (time.Time, bool) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return time.Time{}, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return time.Time{}, false
+	}
+	var claims struct {
+		Expiry *json.Number `json:"exp"`
+	}
+	if err = json.Unmarshal(payload, &claims); err != nil || claims.Expiry == nil {
+		return time.Time{}, false
+	}
+	seconds, err := claims.Expiry.Int64()
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Unix(seconds, 0), true
 }
 
 // HTTPClient is the client the SDK sends API requests through.

@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,18 +17,19 @@ import (
 
 // fakeXshield stands in for the token endpoint and for one API route that accepts only the latest access token.
 type fakeXshield struct {
-	server    *httptest.Server
-	exchanges atomic.Int32
-	expiresIn int64
-	refuse    string
-	accepted  atomic.Value
-	apiBodies []string
-	mu        sync.Mutex
+	server       *httptest.Server
+	subjectToken string
+	exchanges    atomic.Int32
+	expiresIn    int64
+	refuse       string
+	accepted     atomic.Value
+	apiBodies    []string
+	mu           sync.Mutex
 }
 
 func newFakeXshield(t *testing.T) *fakeXshield {
 	t.Helper()
-	x := &fakeXshield{expiresIn: 900}
+	x := &fakeXshield{expiresIn: 900, subjectToken: "workload-oidc-token"}
 	x.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/auth/oauth/token":
@@ -60,7 +62,7 @@ func (x *fakeXshield) serveToken(t *testing.T, w http.ResponseWriter, r *http.Re
 	}
 	want := map[string]string{
 		"grant_type":         "urn:ietf:params:oauth:grant-type:token-exchange",
-		"subject_token":      "workload-oidc-token",
+		"subject_token":      x.subjectToken,
 		"subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
 		"tenant_id":          "tenant-1",
 		"service_account_id": "111111111111",
@@ -118,6 +120,69 @@ func TestTheAccessTokenIsExchangedAgainInItsLastMinute(t *testing.T) {
 	clock = clock.Add(2 * time.Second)
 	if token, _ := exchanger.AccessToken(context.Background()); token != "access-2" {
 		t.Errorf("with 59 s left the access token is %q, want a new one", token)
+	}
+}
+
+func TestAShortLivedAccessTokenIsReusedUntilHalfItsLifetimeIsLeft(t *testing.T) {
+	x := newFakeXshield(t)
+	x.expiresIn = 50
+	exchanger := x.exchanger()
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	exchanger.now = func() time.Time { return clock }
+	for range 5 {
+		if token, err := exchanger.AccessToken(context.Background()); err != nil || token != "access-1" {
+			t.Fatalf("access token = %q, %v, want the cached access-1", token, err)
+		}
+	}
+	clock = clock.Add(26 * time.Second)
+	if token, _ := exchanger.AccessToken(context.Background()); token != "access-2" {
+		t.Errorf("with 24 s of 50 left the access token is %q, want a new one", token)
+	}
+	if got := x.exchanges.Load(); got != 2 {
+		t.Errorf("%d exchanges, want 2", got)
+	}
+}
+
+func TestAFailedRenewalKeepsUsingTheAccessTokenUntilItsLastSeconds(t *testing.T) {
+	x := newFakeXshield(t)
+	exchanger := x.exchanger()
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	exchanger.now = func() time.Time { return clock }
+	if _, err := exchanger.AccessToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	x.refuse = "temporarily_unavailable"
+	clock = clock.Add(900*time.Second - 55*time.Second)
+	if token, err := exchanger.AccessToken(context.Background()); err != nil || token != "access-1" {
+		t.Errorf("with 55 s left and renewal refused, access token = %q, %v, want the held access-1", token, err)
+	}
+	if token, _ := exchanger.AccessToken(context.Background()); token != "access-1" || x.exchanges.Load() != 1 {
+		t.Errorf("straight after a refused renewal: token %q after %d exchanges", token, x.exchanges.Load())
+	}
+	clock = clock.Add(46 * time.Second)
+	if _, err := exchanger.AccessToken(context.Background()); err == nil || !strings.Contains(err.Error(), "temporarily_unavailable") {
+		t.Errorf("with 9 s left and renewal refused, error = %v, want the refusal", err)
+	}
+	x.refuse = ""
+	if token, err := exchanger.AccessToken(context.Background()); err != nil || token != "access-2" {
+		t.Errorf("once renewal succeeds, access token = %q, %v, want access-2", token, err)
+	}
+}
+
+func TestARefusedExchangeOfAnExpiredOIDCTokenSaysItExpired(t *testing.T) {
+	x := newFakeXshield(t)
+	x.refuse = "invalid_grant"
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	payload, _ := json.Marshal(map[string]any{"iss": "https://issuer.example.com", "exp": clock.Add(-time.Minute).Unix()})
+	x.subjectToken = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(payload) + ".c2lnbmF0dXJl"
+	exchanger := NewExchanger(x.server.URL, "tenant-1", "111111111111", staticToken(x.subjectToken), x.server.Client())
+	exchanger.now = func() time.Time { return clock }
+	_, err := exchanger.AccessToken(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "expired at 2026-01-02T03:03:05Z") {
+		t.Errorf("error = %v, want it to say when the OIDC token expired", err)
+	}
+	if err != nil && strings.Contains(err.Error(), x.subjectToken) {
+		t.Errorf("the error prints the OIDC token: %v", err)
 	}
 }
 
