@@ -46,20 +46,20 @@ func (k *gcpCloudKMSKey) publicKey(ctx context.Context) (*rsa.PublicKey, error) 
 		return nil, err
 	}
 	if !slices.Contains(gcpPSSSHA256Algorithms, response.Algorithm) {
-		return nil, fmt.Errorf("Cloud KMS key version %s uses %s; Xshield verifies RSASSA-PSS with SHA-256, so the key version's "+
+		return nil, fmt.Errorf("the Cloud KMS key version %s uses %s; Xshield verifies RSASSA-PSS with SHA-256, so the key version's "+
 			"algorithm must be one of %v. The algorithm is fixed per key version: create a key with one of these", k.versionName, response.Algorithm, gcpPSSSHA256Algorithms)
 	}
 	block, _ := pem.Decode([]byte(response.PEM))
 	if block == nil {
-		return nil, fmt.Errorf("Cloud KMS returned a public key for %s that is not PEM", k.versionName)
+		return nil, fmt.Errorf("the Cloud KMS returned a public key for %s that is not PEM", k.versionName)
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("Cloud KMS returned a public key for %s that does not parse: %w", k.versionName, err)
+		return nil, fmt.Errorf("the Cloud KMS returned a public key for %s that does not parse: %w", k.versionName, err)
 	}
 	publicKey, ok := parsed.(*rsa.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("Cloud KMS key version %s is not an RSA key", k.versionName)
+		return nil, fmt.Errorf("the Cloud KMS key version %s is not an RSA key", k.versionName)
 	}
 	return publicKey, nil
 }
@@ -73,7 +73,7 @@ func (k *gcpCloudKMSKey) SignSHA256Digest(ctx context.Context, digest []byte) ([
 		return nil, err
 	}
 	if len(response.Signature) == 0 {
-		return nil, fmt.Errorf("Cloud KMS returned no signature for %s", k.versionName)
+		return nil, fmt.Errorf("the Cloud KMS returned no signature for %s", k.versionName)
 	}
 	return response.Signature, nil
 }
@@ -96,7 +96,7 @@ func (k *gcpCloudKMSKey) callOnce(ctx context.Context, method, url string, body 
 	}
 	token, err := k.tokens.Token(ctx)
 	if err != nil {
-		return fmt.Errorf("Cloud KMS key version %s: %w", k.versionName, err)
+		return fmt.Errorf("the Cloud KMS key version %s: %w", k.versionName, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -104,11 +104,11 @@ func (k *gcpCloudKMSKey) callOnce(ctx context.Context, method, url string, body 
 	}
 	res, err := k.client.Do(req)
 	if err != nil {
-		return transientIfConnectionDropped(fmt.Errorf("Cloud KMS key version %s: %w", k.versionName, err))
+		return transientIfConnectionDropped(fmt.Errorf("the Cloud KMS key version %s: %w", k.versionName, err))
 	}
 	responseBody, err := readResponseBody(res)
 	if err != nil {
-		return transientIfConnectionDropped(fmt.Errorf("Cloud KMS key version %s: %w", k.versionName, err))
+		return transientIfConnectionDropped(fmt.Errorf("the Cloud KMS key version %s: %w", k.versionName, err))
 	}
 	if res.StatusCode != http.StatusOK {
 		var failure struct {
@@ -118,14 +118,14 @@ func (k *gcpCloudKMSKey) callOnce(ctx context.Context, method, url string, body 
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(responseBody, &failure)
-		refusal := fmt.Errorf("Cloud KMS key version %s returned %s: %s %s", k.versionName, res.Status, failure.Error.Status, failure.Error.Message)
+		refusal := fmt.Errorf("the Cloud KMS key version %s returned %s: %s %s", k.versionName, res.Status, failure.Error.Status, failure.Error.Message)
 		if retryableStatus(res.StatusCode) {
 			return transientRefusal(refusal, res.Header)
 		}
 		return refusal
 	}
 	if err = json.Unmarshal(responseBody, response); err != nil {
-		return fmt.Errorf("Cloud KMS returned a response for %s that does not parse: %w", k.versionName, err)
+		return fmt.Errorf("the Cloud KMS returned a response for %s that does not parse: %w", k.versionName, err)
 	}
 	return nil
 }

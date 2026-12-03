@@ -445,7 +445,7 @@ func requireToken(token, issuer string) (string, error) {
 var errResponseTooLarge = errors.New("the response is larger than 1 MiB")
 
 func readLimited(res *http.Response) ([]byte, error) {
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxTokenResponseBytes+1))
 	if err != nil {
 		return nil, err

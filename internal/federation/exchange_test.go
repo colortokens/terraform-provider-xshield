@@ -245,7 +245,7 @@ func TestA401IsRetriedOnceWithANewAccessToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want the retry's 200", res.StatusCode)
 	}

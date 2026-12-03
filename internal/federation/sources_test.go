@@ -263,10 +263,10 @@ func TestAWSSTSIsAskedForAWebIdentityTokenForTheAudience(t *testing.T) {
 			form.Get("Action") != "GetWebIdentityToken" || form.Get("Version") != "2011-06-15" ||
 			form.Get("Audience.member.1") != "xshield" || form.Get("SigningAlgorithm") != "RS256" {
 			w.WriteHeader(http.StatusForbidden)
-			fmt.Fprint(w, `<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>not allowed to call sts:GetWebIdentityToken</Message></Error></ErrorResponse>`)
+			_, _ = fmt.Fprint(w, `<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>not allowed to call sts:GetWebIdentityToken</Message></Error></ErrorResponse>`)
 			return
 		}
-		fmt.Fprint(w, `<GetWebIdentityTokenResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetWebIdentityTokenResult>`+
+		_, _ = fmt.Fprint(w, `<GetWebIdentityTokenResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetWebIdentityTokenResult>`+
 			`<WebIdentityToken>aws-token</WebIdentityToken><Expiration>2026-01-02T03:09:05Z</Expiration></GetWebIdentityTokenResult>`+
 			`<ResponseMetadata><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ResponseMetadata></GetWebIdentityTokenResponse>`)
 	}))
@@ -346,7 +346,7 @@ func TestGoogleCloudMetadataIsAskedForAFullIdentityToken(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		fmt.Fprint(w, "gcp-token")
+		_, _ = fmt.Fprint(w, "gcp-token")
 	}))
 	t.Cleanup(server.Close)
 	source := gcpIdentityToken{identityURL: server.URL + "/computeMetadata/v1/instance/service-accounts/default/identity", audience: "https://xshield.example.com", client: server.Client()}

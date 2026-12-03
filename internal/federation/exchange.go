@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -121,20 +122,20 @@ func (e *Exchanger) exchange(ctx context.Context) (string, error) {
 			reason = res.Status
 		}
 		if expiry, readable := unverifiedExpiry(subjectToken); readable && !e.now().Before(expiry) {
-			return "", fmt.Errorf("Xshield did not exchange the OIDC token for an access token of service account %s (%s): the OIDC "+
+			return "", fmt.Errorf("exchanging the OIDC token for an Xshield access token of service account %s was refused (%s): the OIDC "+
 				"token expired at %s. The platform that issues it must issue a fresh one, and a token file must be rewritten before "+
 				"the token in it expires", e.serviceAccountID, reason, expiry.UTC().Format(time.RFC3339))
 		}
-		return "", fmt.Errorf("Xshield did not exchange the OIDC token for an access token of service account %s (%s). Check that the "+
+		return "", fmt.Errorf("exchanging the OIDC token for an Xshield access token of service account %s was refused (%s). Check that the "+
 			"service account is active and that one of its federation trusts names the token's issuer and audience, and matches its "+
 			"subject and claims exactly", e.serviceAccountID, reason)
 	}
 	var issued tokenResponse
 	if err = json.Unmarshal(body, &issued); err != nil {
-		return "", fmt.Errorf("Xshield's token response does not parse: %w", err)
+		return "", fmt.Errorf("the token response from Xshield does not parse: %w", err)
 	}
 	if issued.AccessToken == "" || !strings.EqualFold(issued.TokenType, "Bearer") || issued.ExpiresIn <= 0 {
-		return "", fmt.Errorf("Xshield's token response has no bearer access token with a lifetime")
+		return "", errors.New("the token response from Xshield has no bearer access token with a lifetime")
 	}
 	lifetime := time.Duration(issued.ExpiresIn) * time.Second
 	e.token = issued.AccessToken
@@ -201,7 +202,7 @@ func (c *ReauthenticatingClient) Do(req *http.Request) (*http.Response, error) {
 		}
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxTokenResponseBytes))
-	res.Body.Close()
+	_ = res.Body.Close()
 
 	c.tokens.Invalidate(sent)
 	token, err := c.tokens.AccessToken(req.Context())

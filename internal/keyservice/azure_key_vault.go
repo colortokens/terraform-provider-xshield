@@ -51,18 +51,18 @@ func (k *azureKeyVaultKey) publicKey(ctx context.Context) (*rsa.PublicKey, error
 		return nil, err
 	}
 	if response.Key.Type != "RSA" && response.Key.Type != "RSA-HSM" {
-		return nil, fmt.Errorf("Key Vault key %s is %s, not RSA", k.keyID, response.Key.Type)
+		return nil, fmt.Errorf("the Key Vault key %s is %s, not RSA", k.keyID, response.Key.Type)
 	}
 	if !slices.Contains(response.Key.KeyOps, "sign") {
-		return nil, fmt.Errorf("Key Vault key %s permits %v, not sign: add sign to the key's permitted operations", k.keyID, response.Key.KeyOps)
+		return nil, fmt.Errorf("the Key Vault key %s permits %v, not sign: add sign to the key's permitted operations", k.keyID, response.Key.KeyOps)
 	}
 	if !strings.HasPrefix(response.Key.KeyID, versionlessKeyID(k.keyID)+"/") {
-		return nil, fmt.Errorf("Key Vault returned key %q for %s", response.Key.KeyID, k.keyID)
+		return nil, fmt.Errorf("the Key Vault returned key %q for %s", response.Key.KeyID, k.keyID)
 	}
 	modulus, errN := decodeBase64URL(response.Key.N)
 	exponent, errE := decodeBase64URL(response.Key.E)
 	if errN != nil || errE != nil || len(modulus) == 0 || len(exponent) == 0 || len(exponent) > 4 {
-		return nil, fmt.Errorf("Key Vault returned an RSA key for %s that does not parse", k.keyID)
+		return nil, fmt.Errorf("the Key Vault returned an RSA key for %s that does not parse", k.keyID)
 	}
 	k.keyID = response.Key.KeyID
 	return &rsa.PublicKey{N: new(big.Int).SetBytes(modulus), E: int(new(big.Int).SetBytes(exponent).Int64())}, nil
@@ -78,7 +78,7 @@ func (k *azureKeyVaultKey) SignSHA256Digest(ctx context.Context, digest []byte) 
 	}
 	signature, err := decodeBase64URL(response.Value)
 	if err != nil || len(signature) == 0 {
-		return nil, fmt.Errorf("Key Vault returned a signature for %s that does not decode", k.keyID)
+		return nil, fmt.Errorf("the Key Vault returned a signature for %s that does not decode", k.keyID)
 	}
 	return signature, nil
 }
@@ -101,7 +101,7 @@ func (k *azureKeyVaultKey) callOnce(ctx context.Context, method, url string, bod
 	}
 	token, err := k.tokens.Token(ctx)
 	if err != nil {
-		return fmt.Errorf("Key Vault key %s: %w", k.keyID, err)
+		return fmt.Errorf("the Key Vault key %s: %w", k.keyID, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -109,11 +109,11 @@ func (k *azureKeyVaultKey) callOnce(ctx context.Context, method, url string, bod
 	}
 	res, err := k.client.Do(req)
 	if err != nil {
-		return transientIfConnectionDropped(fmt.Errorf("Key Vault key %s: %w", k.keyID, err))
+		return transientIfConnectionDropped(fmt.Errorf("the Key Vault key %s: %w", k.keyID, err))
 	}
 	responseBody, err := readResponseBody(res)
 	if err != nil {
-		return transientIfConnectionDropped(fmt.Errorf("Key Vault key %s: %w", k.keyID, err))
+		return transientIfConnectionDropped(fmt.Errorf("the Key Vault key %s: %w", k.keyID, err))
 	}
 	if res.StatusCode != http.StatusOK {
 		var failure struct {
@@ -123,14 +123,14 @@ func (k *azureKeyVaultKey) callOnce(ctx context.Context, method, url string, bod
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(responseBody, &failure)
-		refusal := fmt.Errorf("Key Vault key %s returned %s: %s %s", k.keyID, res.Status, failure.Error.Code, failure.Error.Message)
+		refusal := fmt.Errorf("the Key Vault key %s returned %s: %s %s", k.keyID, res.Status, failure.Error.Code, failure.Error.Message)
 		if retryableStatus(res.StatusCode) {
 			return transientRefusal(refusal, res.Header)
 		}
 		return refusal
 	}
 	if err = json.Unmarshal(responseBody, response); err != nil {
-		return fmt.Errorf("Key Vault returned a response for %s that does not parse: %w", k.keyID, err)
+		return fmt.Errorf("the Key Vault returned a response for %s that does not parse: %w", k.keyID, err)
 	}
 	return nil
 }
