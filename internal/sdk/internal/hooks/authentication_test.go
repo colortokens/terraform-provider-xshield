@@ -180,6 +180,82 @@ func TestAKeyServiceFailureStopsTheRequest(t *testing.T) {
 	}
 }
 
+type fakeClock struct{ at time.Time }
+
+func (c *fakeClock) now() time.Time { return c.at }
+
+// slowKeyService takes the next of its signing times on the clock for each signature it makes, as a throttled key
+// service does while it retries.
+type slowKeyService struct {
+	key          *rsa.PrivateKey
+	clock        *fakeClock
+	signingTimes []time.Duration
+	signings     int
+}
+
+func (s *slowKeyService) SignSHA256Digest(_ context.Context, digest []byte) ([]byte, error) {
+	s.clock.at = s.clock.at.Add(s.signingTimes[min(s.signings, len(s.signingTimes)-1)])
+	s.signings++
+	return rsa.SignPSS(rand.Reader, s.key, crypto.SHA256, digest, &rsa.PSSOptions{SaltLength: sha256.Size})
+}
+
+func signWithSlowKeyService(t *testing.T, signingTimes ...time.Duration) (*http.Request, *slowKeyService, error) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{at: time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)}
+	service := &slowKeyService{key: key, clock: clock, signingTimes: signingTimes}
+	config := shared.NewRemoteKeyConfigProvider("tenant-1", "111111111111", "aa:bb:cc", service)
+	req, _ := http.NewRequest(http.MethodGet, "https://tenant-1.example.com/api/assets", nil)
+	hookCtx := BeforeRequestContext{HookContext: HookContext{Context: context.Background(),
+		SecuritySource: func(context.Context) (interface{}, error) { return config, nil }}}
+	req, err = (&AuthenticationHook{now: clock.now}).BeforeRequest(hookCtx, req)
+	return req, service, err
+}
+
+// Xshield refuses a request whose signed date is ten seconds old, so a signature a throttled key service took
+// longer than that to make is made again under a fresh date rather than sent to be refused as a wrong key.
+func TestASignatureTheKeyServiceWasSlowToMakeIsMadeAgainUnderAFreshDate(t *testing.T) {
+	req, service, err := signWithSlowKeyService(t, 12*time.Second, 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.signings != 2 {
+		t.Errorf("the key service signed %d times, want 2", service.signings)
+	}
+	sent, err := http.ParseTime(req.Header.Get("date"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if age := service.clock.at.Sub(sent); age > 5*time.Second {
+		t.Errorf("the request is sent with a date %s old", age)
+	}
+	signingString := "(request-target): get /api/assets\ndate: " + req.Header.Get("date") + "\nhost: tenant-1.example.com\nx-content-sha256: " +
+		req.Header.Get("x-content-sha256")
+	digest := sha256.Sum256([]byte(signingString))
+	encoded := req.Header.Get("Authorization")
+	encoded = encoded[strings.Index(encoded, `signature="`)+len(`signature="`) : len(encoded)-1]
+	sig, err := base64.RawStdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rsa.VerifyPSS(&service.key.PublicKey, crypto.SHA256, digest[:], sig, nil); err != nil {
+		t.Errorf("the signature sent is not the one made under the date sent: %v", err)
+	}
+}
+
+func TestAKeyServiceTooSlowToSignWithinTheDateWindowStopsTheRequest(t *testing.T) {
+	_, service, err := signWithSlowKeyService(t, 12*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "date") || !strings.Contains(err.Error(), "-parallelism") {
+		t.Errorf("error = %v, want one saying the signed date would be too old and how to lower the load", err)
+	}
+	if service.signings != 3 {
+		t.Errorf("the key service signed %d times, want 3", service.signings)
+	}
+}
+
 type failingSigner struct{}
 
 func (failingSigner) SignSHA256Digest(context.Context, []byte) ([]byte, error) {
