@@ -77,7 +77,7 @@ func (p *XshieldProvider) Schema(ctx context.Context, req provider.SchemaRequest
 				Optional:            true,
 			},
 			"tenancy_id": schema.StringAttribute{
-				MarkdownDescription: "Tenancy ID of the API key, shown with the key in Xshield under **Settings > API Keys**. Can also be set with `XSHIELD_TENANCY_ID`.",
+				MarkdownDescription: "Tenancy ID of the API key, shown with the key in Xshield under **Settings > API Keys**, or with `oidc` the service account's tenancy ID. Can also be set with `XSHIELD_TENANCY_ID`.",
 				Optional:            true,
 			},
 			"user_id": schema.StringAttribute{

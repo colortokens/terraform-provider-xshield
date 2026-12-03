@@ -2,10 +2,15 @@ package provider
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/colortokens/terraform-provider-xshield/internal/sdk/models/shared"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -19,7 +24,7 @@ var accountUnknownAnswer = cannedResponse{http.StatusNotFound, xshieldAccountUnk
 
 func wantsAccountUnknownError(t *testing.T, what string, ok bool, errs string) {
 	t.Helper()
-	want := "Xshield does not know subscription " + azureTestSubscription + " for this API key's tenant: check the endpoint and API key"
+	want := "Xshield does not know subscription " + azureTestSubscription + " in the tenant of this API key: check the endpoint and the API key"
 	if ok || !strings.Contains(errs, want) {
 		t.Errorf("%s: ok=%v errors %q, want the plan to fail saying %q", what, ok, errs, want)
 	}
@@ -92,5 +97,78 @@ func TestAWSSnapshotKeepsItsOwnErrorForA404CodedAccountUnknown(t *testing.T) {
 	ok, errs := readDataSource(t, &awsEnforcementSnapshotDataSource{api: api}, pointArgs(), &m)
 	if ok || !strings.Contains(errs, "Cannot resolve the snapshot Xshield expects") || strings.Contains(errs, "does not know subscription") {
 		t.Errorf("ok=%v errors %q, want the AWS read's own error", ok, errs)
+	}
+}
+
+// With oidc there is no API key: the tenant is the one tenancy_id names and the reader is the service account user_id, so
+// the advice for an unknown subscription or an unreadable snapshot names those.
+func TestAccountAndPermissionAdviceNamesTheCredentialsOfTheAuthenticationMethodInUse(t *testing.T) {
+	t.Parallel()
+	forbidden := cannedResponse{http.StatusForbidden, `{"status":403,"message":"forbidden"}`}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	cases := map[string]struct {
+		config         shared.ConfigurationProvider
+		named, unnamed []string
+	}{
+		"private_key": {
+			config:  shared.NewDirectConfigProvider("tenancy", "user", "fp", keyPEM),
+			named:   []string{"API key"},
+			unnamed: []string{"tenancy_id", "service account"},
+		},
+		"kms_key": {
+			config:  shared.NewRemoteKeyConfigProvider("tenancy", "user", "fp", remoteKeyStandIn{key}),
+			named:   []string{"API key"},
+			unnamed: []string{"tenancy_id", "service account"},
+		},
+		"oidc": {
+			config:  shared.NewFederatedConfigProvider("tenancy", "user", fixedAccessToken("access-token")),
+			named:   []string{"tenancy_id", "service account user_id"},
+			unnamed: []string{"API key"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reads := map[string]func() string{
+				"azure status of an unknown subscription": func() string {
+					api, _ := newRoutedSnapshotAPIAuthenticatedBy(t, map[string]cannedResponse{"/status": accountUnknownAnswer}, tc.config)
+					var status azureEnforcementStatusDataSourceModel
+					_, errs := readDataSource(t, &azureEnforcementStatusDataSource{api: api}, map[string]tftypes.Value{
+						"cloud_account_id": tftypes.NewValue(tftypes.String, azureTestSubscription),
+						"region":           tftypes.NewValue(tftypes.String, "eastus2"),
+					}, &status)
+					return errs
+				},
+				"aws snapshot it may not read": func() string {
+					api, _ := newRoutedSnapshotAPIAuthenticatedBy(t, map[string]cannedResponse{"/expected": forbidden}, tc.config)
+					var m awsEnforcementSnapshotDataSourceModel
+					_, errs := readDataSource(t, &awsEnforcementSnapshotDataSource{api: api}, pointArgs(), &m)
+					return errs
+				},
+				"aws group changes it may not read": func() string {
+					api, _ := newRoutedSnapshotAPIAuthenticatedBy(t, map[string]cannedResponse{"/customergroupchanges": forbidden}, tc.config)
+					var m awsSecurityGroupChangesDataSourceModel
+					_, errs := readDataSource(t, &awsSecurityGroupChangesDataSource{api: api}, pointArgs(), &m)
+					return errs
+				},
+			}
+			for read, errsOf := range reads {
+				errs := errsOf()
+				for _, want := range tc.named {
+					if !strings.Contains(errs, want) {
+						t.Errorf("%s: the error does not mention %q:\n%s", read, want, errs)
+					}
+				}
+				for _, unrelated := range tc.unnamed {
+					if strings.Contains(errs, unrelated) {
+						t.Errorf("%s: the error mentions %q, which %s does not use:\n%s", read, unrelated, name, errs)
+					}
+				}
+			}
+		})
 	}
 }

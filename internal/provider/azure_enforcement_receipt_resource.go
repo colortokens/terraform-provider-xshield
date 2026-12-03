@@ -188,7 +188,7 @@ func (r *azureEnforcementReceiptResource) send(ctx context.Context, data *azureE
 	endpoint := r.api.endpoint(cloudAzure, data.CloudAccountID.ValueString(), data.Region.ValueString(), "receipts")
 	if err := r.api.post(ctx, endpoint, body, http.StatusCreated, &created); err != nil {
 		if isAzureAccountUnknown(err) {
-			addAzureAccountUnknownError(diags, data.CloudAccountID.ValueString(), err)
+			r.api.addAzureAccountUnknownError(ctx, diags, data.CloudAccountID.ValueString(), err)
 			return
 		}
 		diags.AddError("Xshield did not accept the apply receipt", err.Error()+"\n\n"+azureReceiptAdvice(err))
@@ -239,7 +239,7 @@ func (r *azureEnforcementReceiptResource) Read(ctx context.Context, req resource
 	endpoint := r.api.endpoint(cloudAzure, data.CloudAccountID.ValueString(), data.Region.ValueString(), "status")
 	if err := r.api.get(ctx, endpoint, &status); err != nil {
 		if isAzureAccountUnknown(err) {
-			addAzureAccountUnknownError(&resp.Diagnostics, data.CloudAccountID.ValueString(), err)
+			r.api.addAzureAccountUnknownError(ctx, &resp.Diagnostics, data.CloudAccountID.ValueString(), err)
 			return
 		}
 		resp.Diagnostics.AddWarning("Cannot confirm Xshield still holds this apply receipt", err.Error())
@@ -276,7 +276,7 @@ func (r *azureEnforcementReceiptResource) ModifyPlan(ctx context.Context, req re
 	endpoint := r.api.endpoint(cloudAzure, data.CloudAccountID.ValueString(), data.Region.ValueString(), "status")
 	if err := r.api.get(ctx, endpoint, &status); err != nil {
 		if isAzureAccountUnknown(err) {
-			addAzureAccountUnknownError(&resp.Diagnostics, data.CloudAccountID.ValueString(), err)
+			r.api.addAzureAccountUnknownError(ctx, &resp.Diagnostics, data.CloudAccountID.ValueString(), err)
 			return
 		}
 		resp.Diagnostics.AddWarning("Cannot check whether Xshield already holds an apply receipt", err.Error())

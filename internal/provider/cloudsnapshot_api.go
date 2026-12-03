@@ -143,6 +143,23 @@ func unauthorizedAdvice(method sdk.AuthenticationMethod, bodyBytes int) string {
 	return advice
 }
 
+// tenantAdvice says where the tenant Xshield answered for comes from: the API key, or with oidc tenancy_id.
+func (a cloudSnapshotAPI) tenantAdvice(ctx context.Context) string {
+	if a.client.AuthenticationMethod(ctx) == sdk.AuthenticationFederation {
+		return "in the tenant tenancy_id names, of the service account user_id: check the endpoint and tenancy_id"
+	}
+	return "in the tenant of this API key: check the endpoint and the API key"
+}
+
+// readPermissionAdvice names who must be allowed to read cloud snapshots: the API key's user, or with oidc the
+// service account.
+func (a cloudSnapshotAPI) readPermissionAdvice(ctx context.Context) string {
+	if a.client.AuthenticationMethod(ctx) == sdk.AuthenticationFederation {
+		return "Check the provider's endpoint and tenancy_id, and that the service account user_id may read cloud snapshots."
+	}
+	return "Check the provider's endpoint, and that the API key's user may read cloud snapshots."
+}
+
 func (a cloudSnapshotAPI) do(ctx context.Context, method, endpoint string, body []byte, wantStatus int, out any) error {
 	res, err := a.client.DoRaw(ctx, method, endpoint, body, maxSnapshotResponseBytes, snapshotFallbackRetry)
 	var tooLarge *sdk.ResponseTooLargeError

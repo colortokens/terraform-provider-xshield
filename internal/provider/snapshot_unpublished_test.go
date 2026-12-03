@@ -34,6 +34,16 @@ type cannedResponse struct {
 // newRoutedSnapshotAPI answers each path suffix as given, and 404 "page not found" for any other path, as a missing route does.
 func newRoutedSnapshotAPI(t *testing.T, routes map[string]cannedResponse) (cloudSnapshotAPI, *[]string) {
 	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	return newRoutedSnapshotAPIAuthenticatedBy(t, routes, shared.NewDirectConfigProvider("tenancy", "user", "fp", keyPEM))
+}
+
+func newRoutedSnapshotAPIAuthenticatedBy(t *testing.T, routes map[string]cannedResponse, config shared.ConfigurationProvider) (cloudSnapshotAPI, *[]string) {
+	t.Helper()
 	var mu sync.Mutex
 	requested := []string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,16 +62,7 @@ func newRoutedSnapshotAPI(t *testing.T, routes map[string]cannedResponse) (cloud
 		_, _ = io.WriteString(w, "404 page not found")
 	}))
 	t.Cleanup(srv.Close)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
-	client := sdk.New(
-		sdk.WithServerURL(srv.URL),
-		sdk.WithConfigProvider(shared.NewDirectConfigProvider("tenancy", "user", "fp", keyPEM)),
-		sdk.WithClient(srv.Client()),
-	)
+	client := sdk.New(sdk.WithServerURL(srv.URL), sdk.WithConfigProvider(config), sdk.WithClient(srv.Client()))
 	return cloudSnapshotAPI{client: client}, &requested
 }
 
