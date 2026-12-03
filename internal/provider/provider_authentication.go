@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"strings"
 
@@ -93,6 +95,13 @@ func keyServiceConfigProvider(tenancy, user, configuredFingerprint string, key *
 func buildFederatedConfigProvider(ctx context.Context, data XshieldProviderModel, serverURL string, httpClient *http.Client,
 	resp *provider.ConfigureResponse) (shared.ConfigurationProvider, sdk.HTTPClient) {
 	const ofServiceAccount = "With oidc it is the tenancy ID and user ID of the service account whose federation trust accepts the workload's token."
+	if !sendsTokensPrivately(serverURL) {
+		resp.Diagnostics.AddAttributeError(path.Root("server_url"), "Xshield oidc needs an https server_url",
+			"server_url (or XSHIELD_SERVER_URL) is "+serverURL+". With oidc the provider sends the workload's OIDC token and Xshield "+
+				"access tokens, which anyone who reads them can use, so it sends them only over https, or over http to a gateway on "+
+				"this machine's loopback address.")
+		return nil, nil
+	}
 	tenancy := requireCredential(resp, "tenancy_id", "XSHIELD_TENANCY_ID", data.TenancyId, ofServiceAccount)
 	user := requireCredential(resp, "user_id", "XSHIELD_USER_ID", data.PrincipalId, ofServiceAccount)
 	settings := readOIDCSettings(data.OIDC, resp)
@@ -116,6 +125,24 @@ func buildFederatedConfigProvider(ctx context.Context, data XshieldProviderModel
 		return nil, nil
 	}
 	return shared.NewFederatedConfigProvider(tenancy, user, exchanger), federation.NewReauthenticatingClient(httpClient, exchanger)
+}
+
+func sendsTokensPrivately(serverURL string) bool {
+	parsed, err := url.Parse(serverURL)
+	if err != nil {
+		return false
+	}
+	switch parsed.Scheme {
+	case "https":
+		return true
+	case "http":
+		if parsed.Hostname() == "localhost" {
+			return true
+		}
+		address, err := netip.ParseAddr(parsed.Hostname())
+		return err == nil && address.IsLoopback()
+	}
+	return false
 }
 
 func warnOfSettingsFederationDoesNotUse(data XshieldProviderModel, settings federation.Settings, subjectTokens federation.SubjectTokenSource,

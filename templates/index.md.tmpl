@@ -120,6 +120,8 @@ A key version's algorithm is fixed when it is created, and Xshield verifies RSAS
 
 The provider takes the OIDC token the platform gives the workload, and exchanges it with Xshield for a short-lived access token of a service account. Nothing secret is stored, and there is no key to rotate.
 
+The tokens work for anyone who reads them, so with `oidc` the `server_url` must be `https://`, or `http://` only to a gateway on the machine's loopback address.
+
 **Create:**
 
 1. A service account in Xshield with the role and scope your Terraform runs need.

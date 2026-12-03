@@ -215,6 +215,45 @@ func TestARefusedExchangeFailsTheConfigurationOnOIDC(t *testing.T) {
 	}
 }
 
+type refusingTransport struct{ t *testing.T }
+
+func (r refusingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.t.Errorf("sent %s %s", req.Method, req.URL)
+	return nil, http.ErrUseLastResponse
+}
+
+func TestOIDCSendsTokensOnlyOverHTTPSOrToALoopbackGateway(t *testing.T) {
+	server := fakeTokenEndpoint(t)
+	_, port, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ":")
+	for _, serverURL := range []string{"http://tenant-1.example.com", "HTTP://tenant-1.example.com/", "http://10.0.0.5:8000", "ftp://tenant-1.example.com"} {
+		t.Run(serverURL, func(t *testing.T) {
+			serviceAccountInEnvironment(t)
+			t.Setenv("XSHIELD_OIDC_TOKEN", "workload-token")
+			var resp provider.ConfigureResponse
+			config, _ := buildAuthentication(context.Background(), unsetModel(), serverURL, &http.Client{Transport: refusingTransport{t}}, &resp)
+			if config != nil {
+				t.Fatal("configured a client that sends tokens in clear")
+			}
+			if text := configureErrorsAt(t, resp, "server_url"); !strings.Contains(text, "https") || strings.Contains(text, "workload-token") {
+				t.Errorf("errors:\n%s", text)
+			}
+		})
+	}
+	for _, serverURL := range []string{server.URL, "http://localhost:" + port, "http://[::1]:" + port} {
+		t.Run(serverURL, func(t *testing.T) {
+			serviceAccountInEnvironment(t)
+			t.Setenv("XSHIELD_OIDC_TOKEN", "workload-token")
+			var resp provider.ConfigureResponse
+			buildAuthentication(context.Background(), unsetModel(), serverURL, server.Client(), &resp)
+			for _, d := range resp.Diagnostics.Errors() {
+				if withPath, ok := d.(diag.DiagnosticWithPath); ok && withPath.Path().String() == "server_url" {
+					t.Errorf("a loopback gateway was refused: %s", d.Detail())
+				}
+			}
+		})
+	}
+}
+
 func TestOIDCSettingErrorsPointAtTheAttribute(t *testing.T) {
 	cases := map[string]struct {
 		oidc     OIDCModel
