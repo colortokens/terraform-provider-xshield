@@ -290,6 +290,32 @@ func TestAWSSTSIsAskedForAWebIdentityTokenForTheAudience(t *testing.T) {
 	}
 }
 
+func TestSourceAWSCallsSTSOnlyInAnAWSRegion(t *testing.T) {
+	clearCIEnvironment(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", "TESTACCESSKEY")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	t.Setenv("AWS_CONFIG_FILE", os.DevNull)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	for _, region := range []string{"x@evil.example/", "evil.example#", "us-east-1.evil.example", "US-EAST-1"} {
+		t.Run(region, func(t *testing.T) {
+			t.Setenv("AWS_REGION", region)
+			_, err := NewSubjectTokenSource(context.Background(), Settings{Source: sourceAWS, Audience: "xshield"}, http.DefaultClient)
+			if got := settingError(t, err); got.Attribute != "source" || !strings.Contains(got.Detail, "not an AWS region") {
+				t.Errorf("error on %s: %s", got.Attribute, got.Detail)
+			}
+		})
+	}
+	t.Setenv("AWS_REGION", "eu-west-1")
+	source, err := NewSubjectTokenSource(context.Background(), Settings{Source: sourceAWS, Audience: "xshield"}, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := source.(awsWebIdentityToken).endpoint; got != "https://sts.eu-west-1.amazonaws.com/" {
+		t.Errorf("endpoint = %s", got)
+	}
+}
+
 type entraStandIn struct {
 	scopes []string
 	calls  int

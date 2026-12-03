@@ -9,8 +9,8 @@ func TestAWSEndpointsFollowThePartition(t *testing.T) {
 		"cn-north-1":    "https://kms.cn-north-1.amazonaws.com.cn/",
 	}
 	for region, want := range cases {
-		if got := AWSServiceEndpoint("kms", region); got != want {
-			t.Errorf("AWSServiceEndpoint(kms, %s) = %s, want %s", region, got, want)
+		if got, err := AWSServiceEndpoint("kms", region); err != nil || got != want {
+			t.Errorf("AWSServiceEndpoint(kms, %s) = %s, %v; want %s", region, got, err, want)
 		}
 	}
 }

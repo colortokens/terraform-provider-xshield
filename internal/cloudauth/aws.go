@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -42,11 +44,17 @@ func SignAWSRequest(ctx context.Context, req *http.Request, body []byte, credent
 	return v4.NewSigner().SignHTTP(ctx, resolved, req, hex.EncodeToString(payloadDigest[:]), service, region, time.Now())
 }
 
-// AWSServiceEndpoint is the regional endpoint of an AWS service in the partition that owns the region.
-func AWSServiceEndpoint(service, region string) string {
+var awsRegionName = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
+
+// AWSServiceEndpoint is the regional endpoint of an AWS service in the partition that owns the region. The region
+// becomes part of the host the request and its credentials go to, so only an AWS region name is accepted.
+func AWSServiceEndpoint(service, region string) (string, error) {
+	if !awsRegionName.MatchString(region) {
+		return "", fmt.Errorf("%q is not an AWS region, such as us-east-1", region)
+	}
 	domain := "amazonaws.com"
-	if len(region) > 3 && region[:3] == "cn-" {
+	if strings.HasPrefix(region, "cn-") {
 		domain = "amazonaws.com.cn"
 	}
-	return "https://" + service + "." + region + "." + domain + "/"
+	return "https://" + service + "." + region + "." + domain + "/", nil
 }

@@ -144,7 +144,8 @@ func TestKeyURIs(t *testing.T) {
 		"azurekeyvault://.vault.azure.net/keys/api-key", "https://example.vault.azure.net/keys/api-key?x=1",
 		"gcpkms://projects/example/locations/global/keyRings/xshield/cryptoKeys/api-key",
 		"projects/example/locations/global/keyRings/xshield/cryptoKeys/api-key/cryptoKeyVersions/",
-		"file:///keys/api-key.pem",
+		"file:///keys/api-key.pem", "awskms:///arn:aws:kms:x@evil.example/:111122223333:key/x",
+		"arn:aws:kms:evil.example#:111122223333:key/x", "arn:aws:kms:us-east-1.evil.example:111122223333:key/x",
 	} {
 		if got, err := parseKeyURI(uri); err == nil {
 			t.Errorf("parseKeyURI(%q) = %+v, want an error", uri, got)

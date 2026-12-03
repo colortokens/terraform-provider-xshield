@@ -334,8 +334,11 @@ func newAWSWebIdentityToken(ctx context.Context, audience string, client *http.C
 	if cfg.Region == "" {
 		return nil, &SettingError{"source", "Source aws calls STS in the workload's region, and none was found: set AWS_REGION."}
 	}
-	return awsWebIdentityToken{audience: audience, region: cfg.Region, endpoint: cloudauth.AWSServiceEndpoint("sts", cfg.Region),
-		credentials: cfg.Credentials, client: client}, nil
+	endpoint, err := cloudauth.AWSServiceEndpoint("sts", cfg.Region)
+	if err != nil {
+		return nil, &SettingError{"source", "Source aws calls STS in the workload's region: " + err.Error() + ". Set AWS_REGION to it."}
+	}
+	return awsWebIdentityToken{audience: audience, region: cfg.Region, endpoint: endpoint, credentials: cfg.Credentials, client: client}, nil
 }
 
 func (a awsWebIdentityToken) SubjectToken(ctx context.Context) (string, error) {

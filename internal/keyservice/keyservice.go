@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/colortokens/terraform-provider-xshield/internal/cloudauth"
 )
 
 const minimumKeyBytes = 256
@@ -134,6 +136,9 @@ func awsKeyRegion(arn string) (string, error) {
 	if len(parts) != 6 || parts[0] != "arn" || parts[2] != "kms" || parts[3] == "" || parts[4] == "" ||
 		!(strings.HasPrefix(parts[5], "key/") || strings.HasPrefix(parts[5], "alias/")) || strings.ContainsAny(parts[5], " \t\n") {
 		return "", fmt.Errorf("%q is not a KMS key or alias ARN, such as arn:aws:kms:<region>:<account>:key/<key-id>", arn)
+	}
+	if _, err := cloudauth.AWSServiceEndpoint("kms", parts[3]); err != nil {
+		return "", fmt.Errorf("%q is not a KMS key or alias ARN: %w", arn, err)
 	}
 	return parts[3], nil
 }

@@ -38,8 +38,11 @@ func newAWSKMSKey(ctx context.Context, keyARN string, client *http.Client) (*aws
 	if err != nil {
 		return nil, err
 	}
-	return &awsKMSKey{keyARN: keyARN, region: region, endpoint: cloudauth.AWSServiceEndpoint("kms", region),
-		credentials: cfg.Credentials, client: client}, nil
+	endpoint, err := cloudauth.AWSServiceEndpoint("kms", region)
+	if err != nil {
+		return nil, err
+	}
+	return &awsKMSKey{keyARN: keyARN, region: region, endpoint: endpoint, credentials: cfg.Credentials, client: client}, nil
 }
 
 type awsKMSPublicKeyResponse struct {
