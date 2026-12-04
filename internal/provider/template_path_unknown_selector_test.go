@@ -192,8 +192,6 @@ func TestTemplateApplyRejectsAPathWhoseDeferredSelectorResolvedToNull(t *testing
 	})
 }
 
-// Every path is checked, so one plan reports every invalid path, not only the
-// first.
 func TestTemplatePathValidateConfigReportsEveryInvalidPath(t *testing.T) {
 	noSource := func() map[string]any { return inbound(map[string]any{}) }
 	valid := func() map[string]any { return inbound(map[string]any{"src_ip": "10.0.0.1"}) }
@@ -232,7 +230,6 @@ func TestTemplatePathValidateConfigReportsEveryInvalidPath(t *testing.T) {
 	}
 }
 
-// Literal configs keep the errors they have always had.
 func TestTemplatePathLiteralMistakesStillFailValidateConfig(t *testing.T) {
 	cases := map[string]struct {
 		paths func(tftypes.Object) tftypes.Value

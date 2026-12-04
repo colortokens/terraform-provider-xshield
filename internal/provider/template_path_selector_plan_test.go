@@ -328,7 +328,6 @@ func TestTemplatePathSelectorTakesTheIDOfTheStateSelectorWithItsName(t *testing.
 	}
 }
 
-// Paths that set their selector IDs keep them when reordered.
 func TestTemplatePathSelectorsWithIDsKeepThemWhenReordered(t *testing.T) {
 	const secondNetworkID = "3c9d2e71-5a4b-4c8f-b0e6-7f1a2d3b4c5e"
 	first, second := inboundMySQLPath("h-1"), inboundMySQLPath("h-2")
