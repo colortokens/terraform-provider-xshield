@@ -194,7 +194,7 @@ func (d *azureEnforcementStatusDataSource) Read(ctx context.Context, req datasou
 	err := d.api.get(ctx, d.api.endpoint(cloudAzure, data.CloudAccountID.ValueString(), data.Region.ValueString(), "status"), &st)
 	switch {
 	case isAzureAccountUnknown(err):
-		addAzureAccountUnknownError(&resp.Diagnostics, data.CloudAccountID.ValueString(), err)
+		d.api.addAzureAccountUnknownError(ctx, &resp.Diagnostics, data.CloudAccountID.ValueString(), err)
 		return
 	case isAPIRefusal(err, http.StatusNotFound, codeNotPublished):
 		st = wireStatus{State: "unpublished"}

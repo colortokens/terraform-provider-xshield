@@ -412,11 +412,11 @@ func fetchSnapshot(ctx context.Context, api cloudSnapshotAPI, cloud, account, re
 			diags.AddError("Xshield moved "+account+"/"+region+" to connector delivery", handedOverAdvice[cloud])
 			return nil, false
 		case cloud == cloudAzure && isAzureAccountUnknown(err):
-			addAzureAccountUnknownError(diags, account, err)
+			api.addAzureAccountUnknownError(ctx, diags, account, err)
 			return nil, false
 		case err != nil:
 			diags.AddError("Cannot resolve the snapshot Xshield expects for "+account+"/"+region,
-				err.Error()+"\n\nCheck the provider's endpoint, and that the API key's user may read cloud snapshots.")
+				err.Error()+"\n\n"+api.readPermissionAdvice(ctx))
 			return nil, false
 		case isPinned:
 		case !published:
@@ -428,7 +428,7 @@ func fetchSnapshot(ctx context.Context, api cloudSnapshotAPI, cloud, account, re
 	var snap wireSnapshot
 	if err := api.get(ctx, api.endpoint(cloud, account, region, "versions", version), &snap); err != nil {
 		if cloud == cloudAzure && isAzureAccountUnknown(err) {
-			addAzureAccountUnknownError(diags, account, err)
+			api.addAzureAccountUnknownError(ctx, diags, account, err)
 			return nil, false
 		}
 		diags.AddError(fmt.Sprintf("Cannot fetch snapshot version %s for %s/%s", version, account, region), err.Error())

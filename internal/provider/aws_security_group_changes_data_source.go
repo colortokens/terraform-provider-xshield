@@ -132,7 +132,7 @@ func (a cloudSnapshotAPI) publishedGroupChanges(ctx context.Context, account, re
 	}
 	if err != nil {
 		diags.AddError("Cannot read the changes Xshield made to customer groups in "+account+"/"+region,
-			err.Error()+"\n\nCheck the provider's endpoint, and that the API key's user may read cloud snapshots.")
+			err.Error()+"\n\n"+a.readPermissionAdvice(ctx))
 		return changes, true, diags
 	}
 	// Changes are matched to a group by VPC and name alone, so another account's would take a rule out of a group here.
