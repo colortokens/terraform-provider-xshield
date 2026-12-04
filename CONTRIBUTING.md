@@ -44,7 +44,7 @@ over, and keep the test that guards it passing:
 | `internal/sdk/internal/utils/json.go` | Reads a timestamp the API writes as `""` as unset | `internal/sdk/empty_timestamp_test.go` |
 | `internal/sdk/models/shared/metadatapath.go` | `SourceAsset` and `DestinationAsset`, declared in `xshield_oas3.yaml` | `TestTemplateReadKeepsThePathsAssetPeers` |
 | `internal/provider/template_resource_sdk.go` | `RefreshFromSharedTemplate` takes a path's peer ID from its asset summary when the ID is absent | `TestTemplateReadKeepsThePathsAssetPeers` |
-| `internal/provider/template_resource.go` | Update re-adds an edited path with only the peers its configuration sets, and Read keeps paths and ports in state order through `reorderToStateOrder`, matching a path by its ID before its key | `internal/provider/template_path_peer_test.go`, `internal/provider/template_identity_test.go` |
+| `internal/provider/template_resource.go` | Update re-adds an edited path with only the peers its configuration sets, and Read keeps paths and ports in state order through `reorderToStateOrder`, matching a path by its ID before its key. ValidateConfig leaves a path selector it cannot see yet to the plan, Create and Update refuse a selector whose ID is still unset, and the selector descriptions say the provider finds a selector by its name; the plan of each selector lives in `template_path_selectors.go` | `internal/provider/template_path_peer_test.go`, `internal/provider/template_identity_test.go`, `internal/provider/template_path_unknown_selector_test.go`, `internal/provider/template_path_empty_selector_test.go` |
 
 The Terraform modules the AWS pipeline guide (`docs/guides`) calls live in `modules/`. The
 workspaces under `examples/enforcement-snapshot` call them by a relative path,
