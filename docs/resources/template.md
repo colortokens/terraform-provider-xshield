@@ -137,8 +137,8 @@ Read-Only:
 
 Optional:
 
-- `named_network_id` (String) ID of the destination named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.
-- `named_network_name` (String) Name of the destination named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.
+- `named_network_id` (String) ID of the destination named network. When it is not set, the provider finds it by named_network_name.
+- `named_network_name` (String) Name of the destination named network. When named_network_id is not set, the provider finds the network by this name.
 
 
 <a id="nestedatt--template_paths--destination_tag_based_policy"></a>
@@ -147,8 +147,8 @@ Optional:
 Optional:
 
 - `criteria` (String) Criteria expression for the destination segment.
-- `tag_based_policy_id` (String) ID of the destination segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.
-- `tag_based_policy_name` (String) Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.
+- `tag_based_policy_id` (String) ID of the destination segment. When it is not set, the provider finds it by tag_based_policy_name.
+- `tag_based_policy_name` (String) Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name.
 
 
 <a id="nestedatt--template_paths--source_named_network"></a>
@@ -156,8 +156,8 @@ Optional:
 
 Optional:
 
-- `named_network_id` (String) ID of the source named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.
-- `named_network_name` (String) Name of the source named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.
+- `named_network_id` (String) ID of the source named network. When it is not set, the provider finds it by named_network_name.
+- `named_network_name` (String) Name of the source named network. When named_network_id is not set, the provider finds the network by this name.
 
 
 <a id="nestedatt--template_paths--source_tag_based_policy"></a>
@@ -166,8 +166,8 @@ Optional:
 Optional:
 
 - `criteria` (String) Criteria expression for the source segment.
-- `tag_based_policy_id` (String) ID of the source segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.
-- `tag_based_policy_name` (String) Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.
+- `tag_based_policy_id` (String) ID of the source segment. When it is not set, the provider finds it by tag_based_policy_name.
+- `tag_based_policy_name` (String) Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name.
 
 
 <a id="nestedatt--template_paths--rule_hit_metrics"></a>

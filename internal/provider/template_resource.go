@@ -219,7 +219,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `ID of the destination named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.`,
+									Description: `ID of the destination named network. When it is not set, the provider finds it by named_network_name.`,
 								},
 								"named_network_name": schema.StringAttribute{
 									Computed: true,
@@ -227,7 +227,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `Name of the destination named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.`,
+									Description: `Name of the destination named network. When named_network_id is not set, the provider finds the network by this name.`,
 								},
 							},
 							Description: `The destination named network of this path. Set named_network_id or named_network_name.`,
@@ -248,7 +248,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_id": schema.StringAttribute{
-									Description: `ID of the destination segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.`,
+									Description: `ID of the destination segment. When it is not set, the provider finds it by tag_based_policy_name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -256,7 +256,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_name": schema.StringAttribute{
-									Description: `Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.`,
+									Description: `Name of the destination segment. When tag_based_policy_id is not set, the provider finds the segment by this name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -379,7 +379,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `ID of the source named network. The API finds the network by this ID alone. When it is not set, the provider finds it by named_network_name.`,
+									Description: `ID of the source named network. When it is not set, the provider finds it by named_network_name.`,
 								},
 								"named_network_name": schema.StringAttribute{
 									Computed: true,
@@ -387,7 +387,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									PlanModifiers: []planmodifier.String{
 										speakeasy_stringplanmodifier.SuppressDiff(speakeasy_stringplanmodifier.ExplicitSuppress),
 									},
-									Description: `Name of the source named network. When named_network_id is not set, the provider finds the network by this name before it calls the API.`,
+									Description: `Name of the source named network. When named_network_id is not set, the provider finds the network by this name.`,
 								},
 							},
 							Description: `The source named network of this path. Set named_network_id or named_network_name.`,
@@ -408,7 +408,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_id": schema.StringAttribute{
-									Description: `ID of the source segment. The API finds the segment by this ID alone. When it is not set, the provider finds it by tag_based_policy_name.`,
+									Description: `ID of the source segment. When it is not set, the provider finds it by tag_based_policy_name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
@@ -416,7 +416,7 @@ func (r *TemplateResource) Schema(ctx context.Context, req resource.SchemaReques
 									},
 								},
 								"tag_based_policy_name": schema.StringAttribute{
-									Description: `Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name before it calls the API.`,
+									Description: `Name of the source segment. When tag_based_policy_id is not set, the provider finds the segment by this name.`,
 									Computed:    true,
 									Optional:    true,
 									PlanModifiers: []planmodifier.String{
