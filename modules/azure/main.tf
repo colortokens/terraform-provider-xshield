@@ -54,9 +54,10 @@ check "xshield_published" {
 # A resource group holds one network security group per name, whatever its region, so the name of each group the last
 # receipt does not hold is looked up, and a group already holding it stops the plan unless it carries Xshield's
 # ct:delivery tag: one an apply created before it failed without a receipt, or whose state was lost. azurerm would
-# otherwise refuse the group and suggest importing the holder, which would give a group of yours Xshield's rules.
+# otherwise refuse the group and suggest importing the holder, which would give a group of yours Xshield's rules. Its
+# notices also name groups of yours that something writes as a whole.
 data "xshield_azure_enforcement_status" "this" {
-  count = local.snap.published && length(local.snap.network_security_groups) > 0 ? 1 : 0
+  count = local.snap.published && length(local.snap.network_security_groups) + length(local.snap.customer_network_security_groups) > 0 ? 1 : 0
 
   cloud_account_id = local.subscription_id
   region           = var.region
@@ -384,13 +385,25 @@ resource "azurerm_subnet_network_security_group_association" "this" {
   network_security_group_id = each.value.network_security_group_id
 }
 
-# Xshield writes a workload's rules into a group of yours when every network interface or subnet of the workload carries
-# one. azurerm takes a group's rules either inline or as rule resources, so each such group gets them as rule resources of
-# this module's, except a group whose own configuration declares its rules inline: that configuration passes them through
-# xshield_azure_security_rules, as its next apply would remove rules it does not declare.
+# A group's rules have one writer. A write of the group as a whole, such as an apply of a configuration declaring its rules
+# inline, sets every rule, so one landing between this apply's writes of a workload's allows and of its deny would leave
+# the deny without them. A group listed as declared in code takes Xshield's rules from its configuration alone, through
+# xshield_azure_security_rules, and this module adds none to it.
 locals {
   customer_network_security_groups_in_code = toset([for id in var.customer_network_security_groups_in_code : lower(id)])
   customer_network_security_groups_wanted  = { for key, group in local.snap.customer_network_security_groups : key => group if !contains(local.customer_network_security_groups_in_code, lower(group.id)) }
+  customer_groups_written_whole = sort(distinct([
+    for notice in try(data.xshield_azure_enforcement_status.this[0].notices, []) : notice.group
+    if contains(["customerGroupRulesRemoved", "customerGroupCarriedByYourCode", "customerGroupCarryBehind"], notice.code)
+    && contains([for group in values(local.customer_network_security_groups_wanted) : lower(group.name)], lower(coalesce(notice.group, "-")))
+  ]))
+}
+
+check "xshield_customer_groups_written_whole" {
+  assert {
+    condition     = length(local.customer_groups_written_whole) == 0
+    error_message = "Something writes these network security groups of yours as a whole, such as an apply of a configuration declaring their rules inline, while this module adds Xshield's rules to them: ${join(", ", local.customer_groups_written_whole)}. Such a write landing during this module's apply can leave a workload's deny in place without its allows. Declare each group's rules through xshield_azure_security_rules and list its resource ID in customer_network_security_groups_in_code, so its configuration is its only writer."
+  }
 }
 
 # A group of yours can be deleted before discovery tells Xshield, so it is read, and given rules, only while Azure lists it.
@@ -446,8 +459,17 @@ locals {
   ]...)
 }
 
-resource "azurerm_network_security_rule" "customer" {
-  for_each = local.customer_security_rules
+locals {
+  customer_allow_rules = { for key, rule in local.customer_security_rules : key => rule if rule.access != "Deny" }
+  customer_deny_rules  = { for key, rule in local.customer_security_rules : key => rule if rule.access == "Deny" }
+}
+
+# Your group keeps passing a workload's allowed traffic while its rules change: an apply writes the allows first, then the
+# denies behind them, and removes the allows it no longer writes last. A deny depends on the allows, so Terraform creates
+# it after them and destroys it before them, and create_before_destroy holds an allow removed from the plan until the
+# denies are written. Each new or moved rule takes a priority no rule holds, so both stay in place until then.
+resource "azurerm_network_security_rule" "customer_allow" {
+  for_each = local.customer_allow_rules
 
   name                         = each.value.name
   network_security_group_name  = each.value.network_security_group_name
@@ -464,6 +486,68 @@ resource "azurerm_network_security_rule" "customer" {
   source_port_ranges           = length(each.value.source_port_ranges) > 0 ? each.value.source_port_ranges : null
   destination_port_range       = each.value.destination_port_range != "" ? each.value.destination_port_range : null
   destination_port_ranges      = length(each.value.destination_port_ranges) > 0 ? each.value.destination_port_ranges : null
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "azurerm_network_security_rule" "customer_deny" {
+  for_each = local.customer_deny_rules
+
+  name                         = each.value.name
+  network_security_group_name  = each.value.network_security_group_name
+  resource_group_name          = each.value.resource_group_name
+  priority                     = each.value.priority
+  direction                    = each.value.direction
+  access                       = each.value.access
+  protocol                     = each.value.protocol
+  source_address_prefix        = each.value.source_address_prefix != "" ? each.value.source_address_prefix : null
+  source_address_prefixes      = length(each.value.source_address_prefixes) > 0 ? each.value.source_address_prefixes : null
+  destination_address_prefix   = each.value.destination_address_prefix != "" ? each.value.destination_address_prefix : null
+  destination_address_prefixes = length(each.value.destination_address_prefixes) > 0 ? each.value.destination_address_prefixes : null
+  source_port_range            = each.value.source_port_range != "" ? each.value.source_port_range : null
+  source_port_ranges           = length(each.value.source_port_ranges) > 0 ? each.value.source_port_ranges : null
+  destination_port_range       = each.value.destination_port_range != "" ? each.value.destination_port_range : null
+  destination_port_ranges      = length(each.value.destination_port_ranges) > 0 ? each.value.destination_port_ranges : null
+
+  depends_on = [azurerm_network_security_rule.customer_allow]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# A workspace that applied this module before the allows and denies were split held every rule as customer. It forgets
+# them, leaving them in place, and its import block adopts each into customer_allow or customer_deny, so no rule is
+# destroyed or written again on the upgrade.
+removed {
+  from = azurerm_network_security_rule.customer
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# A plan of the version this workspace last applied finds every rule of Xshield's it holds already written, so a rule in a
+# group of yours that is named as Xshield's and that this version does not write is held by no rule resource: one the
+# upgrade above forgot, or one written outside this workspace. No apply removes it.
+locals {
+  last_applied_version        = try(data.xshield_azure_enforcement_status.this[0].applied_version, null)
+  customer_security_rule_keys = toset([for key in keys(local.customer_security_rules) : lower(key)])
+  unwritten_customer_security_rules = local.last_applied_version != local.snap.version ? [] : sort(flatten([
+    for key, group in data.azurerm_network_security_group.customer : [
+      for rule in group.security_rule : "${rule.name} in ${group.name}"
+      if !contains(local.customer_security_rule_keys, lower("${key}/${rule.name}")) && (startswith(rule.name, "CT-Rule-") || startswith(rule.name, "CT-Test-Rule-"))
+    ]
+  ]))
+}
+
+check "xshield_customer_rules_written" {
+  assert {
+    condition     = length(local.unwritten_customer_security_rules) == 0
+    error_message = "These rules in groups of yours are named as Xshield's, but the version this workspace applied does not write them, so no apply removes them unless this plan shows their removal: ${join(", ", local.unwritten_customer_security_rules)}. Each keeps allowing or denying what an earlier version did. Delete each one, after checking that no configuration of yours declares it."
+  }
 }
 
 # Azure gives a group or association recreated under the same name its old ID, so an apply that restores one changes
@@ -485,14 +569,25 @@ resource "terraform_data" "xshield_applied_resources" {
   }
 }
 
-# As above, for Xshield's rules in your groups: a rule recreated under its name gets its old ID back.
-resource "terraform_data" "xshield_applied_customer_rules" {
-  count = local.snap.published && length(local.customer_security_rules) > 0 ? 1 : 0
+# As above, for Xshield's rules in your groups: a rule recreated under its name gets its old ID back. One record per rule
+# resource, each only while it has rules, as replace_triggered_by fails the apply on a resource with none.
+resource "terraform_data" "xshield_applied_customer_allow_rules" {
+  count = local.snap.published && length(local.customer_allow_rules) > 0 ? 1 : 0
 
-  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer)) : azurerm_network_security_rule.customer[key].id]
+  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer_allow)) : azurerm_network_security_rule.customer_allow[key].id]
 
   lifecycle {
-    replace_triggered_by = [azurerm_network_security_rule.customer]
+    replace_triggered_by = [azurerm_network_security_rule.customer_allow]
+  }
+}
+
+resource "terraform_data" "xshield_applied_customer_deny_rules" {
+  count = local.snap.published && length(local.customer_deny_rules) > 0 ? 1 : 0
+
+  triggers_replace = [for key in sort(keys(azurerm_network_security_rule.customer_deny)) : azurerm_network_security_rule.customer_deny[key].id]
+
+  lifecycle {
+    replace_triggered_by = [azurerm_network_security_rule.customer_deny]
   }
 }
 
@@ -506,7 +601,7 @@ resource "xshield_azure_enforcement_receipt" "this" {
   workspace        = local.workspace
   snapshot_version = local.snap.version
   exclusive_rules  = var.enable_exclusive_rules
-  resend_trigger   = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_rules[*].id))
+  resend_trigger   = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_allow_rules[*].id, terraform_data.xshield_applied_customer_deny_rules[*].id))
 
   network_security_groups = local.network_security_group_ids
   subnet_associations     = { for key, association in azurerm_subnet_network_security_group_association.this : key => association.id if !contains(concat(keys(local.held_subnets), keys(local.contained_subnets)), key) }

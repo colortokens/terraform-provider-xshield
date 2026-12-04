@@ -295,7 +295,7 @@ run "xshields_rules_go_into_a_group_of_yours" {
   }
 
   assert {
-    condition     = keys(azurerm_network_security_rule.customer) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"]
+    condition     = keys(azurerm_network_security_rule.customer_allow) == ["customer-nsg-5b8ff476f40c/CT-Rule-Allow-64c02cd7face"]
     error_message = "Xshield's rule must go into your group."
   }
 }
@@ -329,7 +329,7 @@ run "a_group_of_yours_deleted_since_plans_the_removal_of_its_rules_without_readi
   expect_failures = [check.xshield_customer_groups_listed]
 
   assert {
-    condition     = length(data.azurerm_network_security_group.customer) == 0 && length(azurerm_network_security_rule.customer) == 0
+    condition     = length(data.azurerm_network_security_group.customer) == 0 && length(azurerm_network_security_rule.customer_allow) + length(azurerm_network_security_rule.customer_deny) == 0
     error_message = "A group of yours deleted before Xshield observes it must not be read, which fails the plan, and its rules must leave the configuration."
   }
 }

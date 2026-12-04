@@ -14,11 +14,11 @@ Each step below says who does it, what to run, and how to tell it worked. Take t
 
 - An Xshield administrator has set the subscription to pipeline delivery through the Xshield API, which needs its cloud connector to be Read-Only. Xshield keeps it Read-Only while the subscription stays on pipeline delivery, so the connector never writes beside your pipeline.
 - An Xshield API key for a pipeline user, created under **Settings > API Keys**. The user's role needs `READ_ENFORCEMENT_SNAPSHOT` and `CREATE_ENFORCEMENT_RECEIPT`, which the built-in ADMIN and USER roles have, and must cover every workload in the subscription.
-- Terraform 1.7 or later, and the azurerm provider 4.81.0 or a later 4.x release.
+- Terraform 1.7 or later, and the azurerm provider 4.81.0 or a later 4.x release. The enforcement workspace's `import` blocks use `for_each`, which Terraform 1.7 added. So the `azure` module, the `enforcement-azure` example, `handover.tf` and `recovery.tf` each require it. An older Terraform stops at `terraform init`, naming the version.
 
-Xshield's group goes on a network interface or subnet that carries none of yours, and Azure applies both a network interface's group and its subnet's, so where yours sits beside Xshield's, traffic passes only where both allow it. Where every network interface and subnet of a workload carries a group of yours, Xshield adds the workload's rules to your subnet's group instead, ahead of your rules and naming only that workload's addresses, and leaves your rules as they are. No workspace other than the enforcement workspace changes, except one that declares subnets inline in a virtual network, or the rules of such a group inline (step 3).
+Xshield's group goes on a network interface or subnet that carries none of yours. Azure applies both a network interface's group and its subnet's. So where yours sits beside Xshield's, traffic passes only where both allow it. A workload's enforcement scope names a network interface or subnet. Where that level carries a group of yours, Xshield adds the workload's rules to that group instead. They go ahead of your rules, name only that workload's addresses, and leave your rules as they are. Only the enforcement workspace changes, with two exceptions (step 3). One is a workspace that declares subnets inline in a virtual network. The other declares the rules of such a group inline.
 
-The module lives in the [`modules/azure`](https://github.com/colortokens/terraform-provider-xshield/tree/main/modules/azure) directory of this provider's repository. Every `source` below is pinned to the provider release this page was published with. If you run another release of the `colortokens/xshield` provider, set `ref` to its tag, so the module and the provider match.
+The module lives in the [`modules/azure`](https://github.com/colortokens/terraform-provider-xshield/tree/main/modules/azure) directory of this provider's repository. Every `source` below is pinned to the provider release this page was published with. If you run another release of the `colortokens/xshield` provider, set `ref` to its tag, so the module and the provider match. The module first ships in the release after v26.4.1: an earlier `ref` has no `modules/azure`, and `terraform init` fails.
 
 ## Step 1: Give the runner the API key
 
@@ -72,7 +72,7 @@ resource "azurerm_subnet" "app" {
 
 ### Keep Xshield's rules in groups of yours that your code declares
 
-Where every network interface and subnet of a workload carries a group of yours, the enforcement module adds the workload's rules to your subnet's group as `azurerm_network_security_rule` resources. The enforcement snapshot's `customer_network_security_groups` lists these groups. A workspace of yours that declares one of them with its rules inline, in `security_rule`, removes Xshield's rules at its next apply. For each such group, declare its rules through `xshield_azure_security_rules`, which gives back your rules with Xshield's ahead of them, and list the group's resource ID in the module's `customer_network_security_groups_in_code` in step 4:
+Where a workload's enforcement scope names a level that carries a group of yours, the enforcement module adds the workload's rules to that group. It adds them as `azurerm_network_security_rule` resources. The enforcement snapshot's `customer_network_security_groups` lists these groups. Its `customer_network_security_groups_awaiting_room` lists the groups whose workloads wait for room. A workspace of yours may declare one of these groups with its rules inline, in `security_rule`. Its apply then writes the group as a whole and removes Xshield's rules. For each such group, declare its rules through `xshield_azure_security_rules`, which gives back your rules with Xshield's ahead of them, and list the group's resource ID in the module's `customer_network_security_groups_in_code` in step 4:
 
 ```terraform
 data "xshield_azure_security_rules" "app" {
@@ -80,7 +80,13 @@ data "xshield_azure_security_rules" "app" {
   region                    = "eastus2"
   network_security_group_id = "/subscriptions/<subscription ID>/resourceGroups/network/providers/Microsoft.Network/networkSecurityGroups/app"
   declared_security_rules   = local.app_rules
+  current_security_rules    = [for rule in data.azurerm_network_security_group.app.security_rule : { name = rule.name, priority = rule.priority, direction = rule.direction }]
   version                   = data.xshield_azure_enforcement_status.this.applied_version
+}
+
+data "azurerm_network_security_group" "app" {
+  name                = "app"
+  resource_group_name = "network"
 }
 
 data "xshield_azure_enforcement_status" "this" {
@@ -96,22 +102,26 @@ resource "azurerm_network_security_group" "app" {
 }
 ```
 
-The enforcement apply leaves a group listed in `customer_network_security_groups_in_code` to that workspace: only its apply writes Xshield's rules into the group, or puts them back after drift. Run it after each enforcement apply. `version` reads the version the enforcement workspace last applied, so the group gets the rules of the version the subscription's other groups hold; until that workspace applies, the group keeps the previous version's rules.
+The enforcement apply leaves a group listed in `customer_network_security_groups_in_code` to that workspace: only its apply writes Xshield's rules into the group, or puts them back after drift. Run your workspace after each enforcement apply. `version` reads the version the enforcement workspace last applied, so the group gets the rules of the version the subscription's other groups hold. Until your workspace applies, the group keeps the previous version's rules. `current_security_rules` keeps Xshield's rules at the priorities they hold.
 
-Xshield's rules go ahead of yours, one each at the priority numbers below your group's first rule in each direction. Where your first rule leaves too few, the plan of a workspace that reads the group's rules, yours or the enforcement workspace, stops with an error that names the group. Once the cloud connector observes the group, Xshield refuses each workload whose rules go there, with reason `NO_FREE_PRIORITY` in `xshield_azure_enforcement_status`, whose message names the group, and the rest of the subscription and region applies. Move your rules to higher priority numbers to leave room, and Xshield writes the workloads' rules once the connector observes the group again.
+If a workspace writes one of these groups with its rules inline without this data source, the enforcement workspace's `xshield_customer_groups_written_whole` check warns, naming the group: list it in `customer_network_security_groups_in_code`.
+
+Xshield's rules go ahead of yours, one each at the priority numbers below your group's first rule in each direction. Where your first rule leaves too few, the enforcement plan stops with an error that names the group, and `xshield_azure_enforcement_status` gives the workloads whose rules go there reason `NO_FREE_PRIORITY`. In your workspace, `xshield_azure_security_rules` moves your declared rules up, in their order, to make room. For a group whose rules no workspace declares inline, move your rules to higher priority numbers yourself.
 
 That workspace configures the `xshield` provider, so give its runner the API key too (step 1). A group with no inline rules, or whose rules your code declares as `azurerm_network_security_rule` resources, needs nothing.
 
 A group the module has already written rules into holds them in the enforcement workspace's state, and listing it makes the next enforcement apply delete them from the group. Before you list it, take them out of that state:
 
 ```shell
-terraform state list | grep 'azurerm_network_security_rule.customer\["<group key>/'
-terraform state rm 'module.xshield_enforcement.azurerm_network_security_rule.customer["<group key>/<rule name>"]'
+terraform state list | grep -E 'azurerm_network_security_rule.customer_(allow|deny)\["<group key>/'
+terraform state rm 'module.xshield_enforcement.azurerm_network_security_rule.customer_allow["<group key>/<rule name>"]'
 ```
 
-`<group key>` is the group's key in the snapshot's `customer_network_security_groups`. Remove each rule the list shows.
+`<group key>` is the group's key in the snapshot's `customer_network_security_groups`. Remove each rule the list shows, at the address it shows. Take a group off the list only once no workspace declares its rules inline: the group then holds the rules that workspace wrote, and the enforcement workspace adopts them through the `import` blocks in step 4.
 
-**Done when** a plan of each such workspace shows only Xshield's rules added to the group.
+**If you upgrade from a release that wrote Xshield's rules in your groups as `azurerm_network_security_rule.customer`**, replace the enforcement workspace's `import` block with the two of step 4 before its first plan with this release. The module now writes a group's allows as `customer_allow` and its denies as `customer_deny`, and the two blocks move each rule to its new address without creating or destroying any. Plan the upgrade once the workspace has applied the latest version. Afterwards, the `xshield_customer_rules_written` check names any rule of Xshield's left in a group of yours that no apply removes: delete it once no configuration of yours declares it.
+
+**Done when** a plan of each such workspace shows only Xshield's rules added to the group, or no change.
 
 ## Step 4: Create the enforcement workspace and apply it, once per subscription and region
 
@@ -132,6 +142,19 @@ module "xshield_enforcement" {
   region = var.region
 }
 
+# Adopts each rule of Xshield's a group of yours holds before this workspace wrote it (step 3).
+import {
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.allow
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_allow[each.key]
+  id       = each.value
+}
+
+import {
+  for_each = module.xshield_enforcement.customer_security_rule_adoptions.deny
+  to       = module.xshield_enforcement.azurerm_network_security_rule.customer_deny[each.key]
+  id       = each.value
+}
+
 output "xshield_review" {
   value = module.xshield_enforcement.review
 }
@@ -139,7 +162,7 @@ output "xshield_review" {
 
 The module takes no policy input. `resource_provider_registrations = "none"` keeps azurerm from registering resource providers, which the enforcement role does not allow.
 
-If the cloud connector enforces this subscription and region today, add [`handover-azure/handover.tf`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/handover-azure) to the workspace before the first plan. The first apply creates Xshield's groups, and where the connector's group is on a network interface or subnet that carried none before, it leaves the association for later, as Azure would clear the connector's group while it associated Xshield's. The `xshield_handover` check names each such level. Once the apply's receipt reaches Xshield, the connector puts Xshield's group in place of its own in a single change, so the workload is enforced throughout, and the next scheduled plan imports the association. Delete the file once a plan imports nothing.
+If the cloud connector enforces this subscription and region today, add [`handover-azure/handover.tf`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/handover-azure) to the workspace before the first plan. The first apply creates Xshield's groups. The connector's group may be on a network interface or subnet that carried none before. There the apply leaves the association for later, as Azure would clear the connector's group while it associated Xshield's. The `xshield_handover` check names each such level. Once the apply's receipt reaches Xshield, the connector puts Xshield's group in place of its own in a single change. So the workload is enforced throughout, and the next scheduled plan imports the association. The run's identity must be able to read your group: the module writes rules only into a group Azure lists to it. Delete the file once a plan imports nothing.
 
 ```shell
 terraform init
@@ -208,4 +231,4 @@ Xshield does not notify your pipeline when it publishes a version, so plan the e
 | The subscription moves back to connector delivery | Undeploy its workloads in Xshield and apply the version that withdraws Xshield's groups: Xshield moves the subscription only once that apply has removed them. Once it has, the plan stops with `Xshield moved <subscription>/<region> to connector delivery`. The workspace then holds only associations it kept for a group of yours or the connector's, and a destroy would clear that group from its network interface or subnet: replace the module block with a `removed` block for the module with `lifecycle { destroy = false }`, and in the same change remove everything else that refers to `module.xshield_enforcement`, such as the `summary` and `xshield_review` outputs of the `enforcement-azure` example, `handover.tf` and `recovery.tf`, as a reference left behind fails the plan with `Reference to undeclared module`. Apply once, and stop running the workspace. The connector needs Read-Write access to enforce again, which Xshield allows only once the subscription is back on connector delivery; you can then remove the enforcement role's assignments. |
 | A plan stops because a network security group of yours already has the name of one of Xshield's | A resource group holds one network security group per name. Once the cloud connector observes your group, Xshield gives its group that name with another hash, leaving your group and the name template as they are: plan again then. Do not import your group: the module would give it Xshield's rules. If a later plan still stops, move your group to another resource group, or replace it with a group under another name, as Azure cannot rename a network security group. |
 | You roll the provider back to a release without the `xshield_azure_*` types | That release cannot read a state that holds them: every plan fails with `no schema available`, even with a `removed` block for them. While this release is still installed, take each `xshield_azure_*` resource out of the state first: run `terraform state rm` on it, such as `'module.xshield_enforcement.xshield_azure_enforcement_receipt.this[0]'`, or, where you also remove the configuration that declares it, put a `removed` block with `lifecycle { destroy = false }` in its place and apply once. A workspace that still declares an `xshield_azure_*` resource or data source does not plan with that release either. |
-| The enforcement workspace's state is lost | Add [`recovery-azure/recovery.tf`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/recovery-azure) to the workspace before any other apply, and set `snapshot_version = data.xshield_azure_enforcement_status.recover.applied_version` on the module. Delete `handover.tf` first if the workspace still has it: the file imports the associations it would, and two imports to one address fail the plan. It imports, at the module's addresses, such as `module.xshield_enforcement.azurerm_network_security_group.this["<group key>"]`, each group and association the last receipt names in `xshield_azure_enforcement_status`, the associations the receipt leaves out, which Xshield holds or a contained workload keeps, and Xshield's rules in groups of yours, at `module.xshield_enforcement.azurerm_network_security_rule.customer["<group key>/<rule name>"]`, each only where the module still declares it. It also imports the receipt, `module.xshield_enforcement.xshield_azure_enforcement_receipt.this[0]`, by `<subscription ID>/<region>`, so the apply does not send a receipt for the pinned version as a new apply. That apply sends none either when all it does is restore a group or association that Azure gives its old ID, so Xshield sees the restored object at the cloud connector's next drift observation rather than at once. If the plan stops with `Cannot import non-existent remote object`, the object was deleted since the receipt: add its key to the file's `skipped_imports` variable, under its kind, and the apply creates it again. A plan stop that says Xshield clears it at its next observation stays while the pin does, as a pinned version never changes: once Xshield shows a newer version, pin that one or remove the pin, and add to `skipped_imports` any key the plan then says has no configuration. Apply once, then delete the file and the pin. |
+| The enforcement workspace's state is lost | Add [`recovery-azure/recovery.tf`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/recovery-azure) to the workspace before any other apply, and set `snapshot_version = data.xshield_azure_enforcement_status.recover.applied_version` on the module. Delete `handover.tf` first if the workspace still has it: the file imports the associations it would, and two imports to one address fail the plan. It imports, at the module's addresses, such as `module.xshield_enforcement.azurerm_network_security_group.this["<group key>"]`, each group and association the last receipt names in `xshield_azure_enforcement_status`, the associations the receipt leaves out, which Xshield holds or a contained workload keeps, and Xshield's rules in groups of yours, at `module.xshield_enforcement.azurerm_network_security_rule.customer_allow["<group key>/<rule name>"]`, or `customer_deny` for a deny, each only where the module still declares it. It also imports the receipt, `module.xshield_enforcement.xshield_azure_enforcement_receipt.this[0]`, by `<subscription ID>/<region>`, so the apply does not send a receipt for the pinned version as a new apply. That apply sends none either when all it does is restore a group or association that Azure gives its old ID, so Xshield sees the restored object at the cloud connector's next drift observation rather than at once. If the plan stops with `Cannot import non-existent remote object`, the object was deleted since the receipt: add its key to the file's `skipped_imports` variable, under its kind, and the apply creates it again. A plan stop that says Xshield clears it at its next observation stays while the pin does, as a pinned version never changes: once Xshield shows a newer version, pin that one or remove the pin, and add to `skipped_imports` any key the plan then says has no configuration. Apply once, then delete the file and the pin. |
