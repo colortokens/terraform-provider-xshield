@@ -66,8 +66,7 @@ func lifecycleArgument(f parsedModuleFile, block *hclsyntax.Block, name string) 
 	return f.expression(attribute)
 }
 
-// The connector writes every rule of a customer's group at once, but Terraform applies each rule resource on its own,
-// so the module orders them: an allow before the denies behind it on create, the denies before the allows on destroy,
+// Terraform applies each rule resource on its own, so the module orders them: an allow before the denies behind it on create, the denies before the allows on destroy,
 // and an allow it no longer writes only once the new rules are in place. Terraform derives that order from these
 // arguments, which no terraform test can observe, so the test pins them.
 func TestAzureModuleWritesAllowsBeforeTheDeniesBehindThem(t *testing.T) {

@@ -403,7 +403,7 @@ func TestAzureSnapshotMapsYourInterfaceGroupAndTheRoomItAwaits(t *testing.T) {
 }
 
 // A group whose workloads Xshield refused for room gets the room their rules want ahead of your declared rules, so the
-// observation after your apply finds it and the workloads are no longer refused; Xshield's rules placed now are unchanged.
+// next discovery after your apply finds it and the workloads are no longer refused; Xshield's rules placed now are unchanged.
 func TestYourDeclaredRulesMoveUpForTheRoomOfWorkloadsRefusedForIt(t *testing.T) {
 	t.Parallel()
 	declared := []azInlineSecurityRuleModel{yourAllowRule("allow-ssh", 103), yourRuleFacing("deny-vnet", "Inbound", "Deny", 104),
@@ -498,7 +498,7 @@ func TestEveryGroupsSecurityRulesShareOneReadOfTheSnapshot(t *testing.T) {
 }
 
 // awaitingOnlySnapshot is the customer group snapshot after Xshield refused web, the group's only workload, for room: the
-// server lists the group only among those awaiting room, as no workload of it is placed.
+// snapshot lists the group only among those awaiting room, as no workload of it is placed.
 func awaitingOnlySnapshot(t *testing.T, inbound, outbound int) map[string]cannedResponse {
 	t.Helper()
 	responses := publishedCustomerGroupSnapshot(t)
