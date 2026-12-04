@@ -43,18 +43,11 @@ The API key's private key is created in AWS KMS, Azure Key Vault or Google Cloud
 
 1. An RSA signing key of 2048 bits or more in the key service, as below.
 2. A service account in Xshield with the role and scope your Terraform runs need.
-3. Export the key's public key as PEM, and have an Xshield administrator register it as an API key of the service account. The service account API's `apikeys` endpoint, `POST /api/auth/admin/serviceaccounts/{serviceAccountID}/apikeys`, takes the base64 of the PEM file as `publicKey`.
+3. Export the key's public key as PEM, and have an Xshield administrator register it as an API key of the service account.
 
 The provider reads the public key when it starts and computes the fingerprint Xshield gave it, so `fingerprint` can be left out. When `fingerprint` is set, it must match.
 
 **In CI**, leave the block empty and set `XSHIELD_SERVER_URL`, `XSHIELD_TENANCY_ID`, `XSHIELD_USER_ID` and `XSHIELD_KMS_KEY`, alongside the cloud's own credentials.
-
-**Caveats:**
-
-- Every Xshield API call makes one call to the key service. The key service charges per request and limits the request rate, and each API call waits for its round trip.
-- When the key service throttles a signature, answers with a server error or drops the connection, the provider asks again, up to five attempts in all. It waits as long as the key service's `Retry-After` asks, or otherwise a random delay that doubles with each attempt, and never past the request's deadline when `request_timeout` is set. It gives up at once when the key service asks it to wait more than 30 seconds. A refusal, such as a missing permission or a disabled, deleted or unsuitable key, is not retried. The error names the key and the key service's last answer.
-- A large plan or apply signs many requests at once. If the key service still throttles after the retries, raise its request quota or lower Terraform's concurrency with `-parallelism`.
-- Registering the public key is a one-time step per key. A new key, or in Azure Key Vault a new key version, is registered again before the provider uses it.
 
 #### AWS KMS
 
@@ -125,55 +118,15 @@ The tokens work for anyone who reads them, so with `oidc` the `server_url` must 
 **Create:**
 
 1. A service account in Xshield with the role and scope your Terraform runs need.
-2. A federation trust on the service account, which an Xshield administrator adds with `POST /api/auth/admin/serviceaccounts/{serviceAccountID}/federations`. The trust names the token's issuer and audience, and binds the workload by its `subject`, by `claims`, or both:
-
-```json
-{
-  "name": "deploy-from-main",
-  "issuer": "https://token.actions.githubusercontent.com",
-  "audience": "xshield",
-  "subject": "repo:<owner>/<repo>:ref:refs/heads/main",
-  "tokenLifetimeSeconds": 900
-}
-```
-
-| Field | Meaning |
-|--|--|
-| `issuer` | The token's `iss`, exactly. |
-| `audience` | A value the token's `aud` must contain. Platforms that issue tokens on request are asked for this audience, so set the provider's `audience` to the same value. |
-| `subject` | The token's `sub`, exactly. |
-| `claims` | Further claims the token must carry, each with exactly this string value. |
-| `jwks` | The issuer's signing keys, for an issuer Xshield cannot reach. Without it, Xshield reads them through the issuer's OIDC discovery document. |
-| `tokenLifetimeSeconds` | How long each Xshield access token lasts, from 300 to 3600. The default is 900. |
+2. A federation trust on the service account, which an Xshield administrator adds. The trust names the token's issuer and audience, and binds the workload by its subject, by further claims, or both. Each section below gives the values for its platform. Set the provider's `audience` to the trust's audience.
 
 Set `tenancy_id` and `user_id` to the tenancy ID and the service account's user ID. `fingerprint` and a private key are not used, and the provider warns when `fingerprint` is set. Only `github-actions`, `aws`, `azure` and `gcp` request a token for the provider's `audience`; with any other source the platform issues the token for the audience set on it, and the provider warns when `audience` is set.
-
-**Caveats:**
-
-- Values are compared exactly: there are no wildcards or patterns. Each workload identity, such as each repository branch or each Kubernetes service account, needs a trust that names it. A service account holds up to 10 trusts.
-- An access token lasts the trust's token lifetime, 15 minutes by default, and never longer than the workload's own token. The provider exchanges again before it expires.
-- Disabling the service account or the trust stops new exchanges at once. An access token already issued stays valid until it expires.
-- The provider exchanges the token when it starts, so a trust that does not match fails the plan before any resource is read.
 
 #### HCP Terraform
 
 **Create:** on the workspace, the environment variable `TFC_WORKLOAD_IDENTITY_AUDIENCE_XSHIELD` set to the trust's audience. Every run then carries the token in `TFC_WORKLOAD_IDENTITY_TOKEN_XSHIELD`. `TFC_WORKLOAD_IDENTITY_AUDIENCE`, which puts the token in `TFC_WORKLOAD_IDENTITY_TOKEN`, works too.
 
-**Trust:** issuer `https://app.terraform.io`, or your Terraform Enterprise address. The token's `sub` names the run phase, as in `organization:<organization>:project:<project>:workspace:<workspace>:run_phase:plan`, so bind the workspace with claims instead, which hold for both plan and apply:
-
-```json
-{
-  "name": "hcp-terraform-network-prod",
-  "issuer": "https://app.terraform.io",
-  "audience": "xshield",
-  "claims": {
-    "terraform_organization_name": "<organization>",
-    "terraform_workspace_name": "<workspace>"
-  }
-}
-```
-
-Both claims hold for every run of the workspace, speculative plans included: a plan queued from a pull request exchanges for the service account's role, and any provider or data source the pull request adds can read the token. Give the service account only the role the workspace's applies need, and do not run speculative plans of pull requests from people who may not apply. Turn them off on the workspace, or plan pull requests in a separate workspace whose service account has a read-only role.
+**Trust:** issuer `https://app.terraform.io`, or your Terraform Enterprise address. The token's `sub` names the run phase, as in `organization:<organization>:project:<project>:workspace:<workspace>:run_phase:plan`, so bind the workspace instead with the claims `terraform_organization_name` and `terraform_workspace_name`, which hold for both plan and apply.
 
 {{ tffile "examples/provider-auth/terraform-cloud/provider.tf" }}
 
@@ -208,8 +161,6 @@ Both claims hold for every run of the workspace, speculative plans included: a p
 **Create:** an Azure Resource Manager service connection that uses workload identity federation, and allow the pipeline to use it. In the step that runs Terraform, map `SYSTEM_ACCESSTOKEN` from `$(System.AccessToken)` and set `XSHIELD_ADO_SERVICE_CONNECTION_ID` to the service connection's ID. The provider requests the service connection's token whenever it exchanges.
 
 **Trust:** the issuer and subject identifier shown on the service connection, and audience `api://AzureADTokenExchange`, which Azure DevOps sets on every such token.
-
-Every token of an Azure Resource Manager service connection has that audience, and Microsoft Entra ID accepts it from any app registration that trusts the service connection. Create a service connection for Xshield alone, whose app registration holds no Azure role assignments, and allow only the pipelines that run Terraform to use it.
 
 {{ tffile "examples/provider-auth/azure-devops/provider.tf" }}
 

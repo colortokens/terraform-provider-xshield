@@ -34,8 +34,7 @@ release: the release workflow writes it when it tags; see [CONTRIBUTING](CONTRIB
 ## Authentication
 
 Configure one of three methods. The [provider documentation](docs/index.md#authentication) covers what
-to create for each, the permissions it needs, the provider block, the environment-only form for CI and
-its caveats, and [examples/provider-auth](examples/provider-auth) holds a configuration for each.
+to create for each, the permissions it needs, the provider block and the environment-only form for CI, and [examples/provider-auth](examples/provider-auth) holds a configuration for each.
 
 | Method | Configure | Fits |
 | --- | --- | --- |
