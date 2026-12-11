@@ -184,22 +184,36 @@ resource "aws_vpc_security_group_rules_exclusive" "this" {
   egress_rule_ids   = lookup(local.egress_rule_ids_by_group, each.key, [])
 }
 
+# An Auto Scaling group's launch template attaches Xshield's group to each instance it launches, outside Terraform. With
+# adopt_launched_attachments on, the module declares those attachments too, and the enforcement workspace's import block
+# brings them into its state, so the version that takes the group off detaches it from those instances in the same apply.
+locals {
+  launched_attachments = var.adopt_launched_attachments ? {
+    for key, import_id in try(data.xshield_aws_enforcement_status.this[0].launched_attachments, {}) : key => {
+      security_group       = trimsuffix(key, "/${split("_", import_id)[0]}")
+      network_interface_id = split("_", import_id)[0]
+      slot_limit           = null
+    } if can(local.snap.security_groups[trimsuffix(key, "/${split("_", import_id)[0]}")])
+  } : {}
+  declared_attachments = merge(local.snap.interface_attachments, local.launched_attachments)
+}
+
 # An instance's interfaces go with the instance, often before discovery tells
 # Xshield, so an attachment is planned only while its interface exists: a
 # terminated instance never fails the apply. Xshield accepts a receipt that
 # leaves such an attachment out.
 data "aws_network_interfaces" "present" {
-  count = length(local.snap.interface_attachments) > 0 ? 1 : 0
+  count = length(local.declared_attachments) > 0 ? 1 : 0
 
   filter {
     name   = "vpc-id"
-    values = distinct([for attachment in values(local.snap.interface_attachments) : local.snap.security_groups[attachment.security_group].vpc_id])
+    values = distinct([for attachment in values(local.declared_attachments) : local.snap.security_groups[attachment.security_group].vpc_id])
   }
 }
 
 locals {
   present_interfaces = { for id in toset(try(data.aws_network_interfaces.present[0].ids, [])) : id => true }
-  attachments        = { for key, attachment in local.snap.interface_attachments : key => attachment if lookup(local.present_interfaces, attachment.network_interface_id, false) }
+  attachments        = { for key, attachment in local.declared_attachments : key => attachment if lookup(local.present_interfaces, attachment.network_interface_id, false) }
 }
 
 # An interface that filled up since Xshield last discovered it has no room for a
@@ -212,14 +226,14 @@ locals {
 # reads the status too, for the review's account of how far each network ACL reaches,
 # and a version with groups reads it for the groups the last receipt holds.
 data "xshield_aws_enforcement_status" "this" {
-  count = length(local.attachments) > 0 || length(local.snap.network_acl_entries) > 0 || length(local.snap.security_groups) > 0 ? 1 : 0
+  count = length(local.snap.interface_attachments) > 0 || length(local.snap.network_acl_entries) > 0 || length(local.snap.security_groups) > 0 ? 1 : 0
 
   cloud_account_id = local.account_id
   region           = local.region
 }
 
 locals {
-  held_attachments = { for key in toset(concat(try(keys(data.xshield_aws_enforcement_status.this[0].applied_attachments), []), try(keys(data.xshield_aws_enforcement_status.this[0].handover_attachments), []))) : key => true }
+  held_attachments = { for key in toset(concat(try(keys(data.xshield_aws_enforcement_status.this[0].applied_attachments), []), try(keys(data.xshield_aws_enforcement_status.this[0].handover_attachments), []), keys(local.launched_attachments))) : key => true }
   new_attachments  = { for key, attachment in local.attachments : key => attachment if !lookup(local.held_attachments, key, false) }
 
   aws_default_security_groups_per_interface = 5

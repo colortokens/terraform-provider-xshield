@@ -96,6 +96,7 @@ While Xshield has published nothing, the output is one sentence that says so. Fo
 | `workspace` | `xshield-enforcement-<account>-<region>` | Name Xshield shows for the workspace that applied a version. |
 | `tags` | `{}` | Added to every resource. `ManagedBy` and `ct:*` are reserved. |
 | `enable_exclusive_rules` | `true` | Each group this module creates holds only the rules the snapshot declares, so the next apply removes a rule added outside Terraform. Set `false` to leave such a rule until a person removes it. |
+| `adopt_launched_attachments` | `false` | Declares the attachments an Auto Scaling group's launch template made at launch, so the enforcement workspace's import block brings them into its state, and a version that takes the group off detaches it from running instances in the same apply. Turn it on only together with that import block (see `examples/enforcement-snapshot/enforcement`). |
 | `review_max_groups` | `50` | How many groups the `review` output describes in words. Groups past this number are counted, not described. |
 
 ## Outputs
@@ -110,6 +111,7 @@ While Xshield has published nothing, the output is one sentence that says so. Fo
 | `security_group_ids` | Each Xshield asset's group ID, keyed by Xshield asset ID. |
 | `attachment_keys` | The interface attachments this run declares, by snapshot key: the snapshot's, less any whose interface no longer exists or has no room. The import blocks in `recovery/` and `handover/` import only these. |
 | `network_acl_entry_keys` | The network ACL entries this run declares, by snapshot key: the snapshot's, less, while `snapshot_version` pins a version, any on a network ACL that no longer exists. The import blocks in `recovery/` import only these. |
+| `launched_attachment_imports` | With `adopt_launched_attachments` on, the import ID of each launch-template attachment this run declares, by snapshot key, for the enforcement workspace's import block. |
 | `directory_entries` | The SSM parameter each owning workspace reads, keyed by handle. |
 
 Requires Terraform 1.7 and the AWS provider 6.29.0 or later, the first release with `aws_vpc_security_group_rules_exclusive`. `terraform test` runs the tests in `tests/` offline, with both providers mocked.

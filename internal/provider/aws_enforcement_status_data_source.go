@@ -84,6 +84,7 @@ type awsEnforcementStatusDataSourceModel struct {
 	HandOverGroups           types.Map           `tfsdk:"handover_security_groups"`
 	HandOverRules            types.Map           `tfsdk:"handover_rules"`
 	HandOverAttachments      types.Map           `tfsdk:"handover_attachments"`
+	LaunchedAttachments      types.Map           `tfsdk:"launched_attachments"`
 }
 
 func (d *awsEnforcementStatusDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -157,6 +158,12 @@ func (d *awsEnforcementStatusDataSource) Schema(ctx context.Context, req datasou
 				"`aws_vpc_security_group_egress_rule.this`, for a key with `/out/`"),
 			"handover_attachments": handOverIDs("attachment import ID, `<network interface ID>_<security group ID>`",
 				"`aws_network_interface_sg_attachment.this`"),
+			"launched_attachments": schema.MapAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: "The " +
+				"attachments an Auto Scaling group's launch template made when it launched an instance, which the expected snapshot " +
+				"leaves out: each attachment's import ID, `<network interface ID>_<security group ID>`, keyed as the module keys " +
+				"`aws_network_interface_sg_attachment.this`. With `adopt_launched_attachments` on the module, the enforcement " +
+				"workspace imports them, so a version that takes the group off detaches it from those instances in the same apply. " +
+				"Empty otherwise."},
 			"drift_evaluated": schema.BoolAttribute{Computed: true, Description: "Whether drift could be evaluated: it " +
 				"needs an applied receipt and a cloud connector observation taken after it. An observation older than the " +
 				"latest apply describes resources that apply replaced, so it is not evaluated."},
@@ -209,9 +216,10 @@ type wireStatus struct {
 		RulesRemoved        []string `json:"rulesRemoved"`
 		AttachmentsAdded    []string `json:"attachmentsAdded"`
 	} `json:"pendingDelta"`
-	Notices  []wireNotice           `json:"notices"`
-	Drift    *wireDrift             `json:"drift"`
-	HandOver *wireRenderedResources `json:"handOver"`
+	Notices             []wireNotice           `json:"notices"`
+	Drift               *wireDrift             `json:"drift"`
+	HandOver            *wireRenderedResources `json:"handOver"`
+	LaunchedAttachments map[string]string      `json:"launchedAttachments"`
 }
 
 type wireDrift struct {
@@ -307,6 +315,7 @@ func setStatus(data *awsEnforcementStatusDataSourceModel, st wireStatus) {
 		handOver = *st.HandOver
 	}
 	data.HandOverGroups, data.HandOverRules, data.HandOverAttachments = stringMap(handOver.SecurityGroups), stringMap(handOver.Rules), stringMap(handOver.Attachments)
+	data.LaunchedAttachments = stringMap(st.LaunchedAttachments)
 	data.LastCheckedAt = optionalString(st.LastCheckedAt)
 	data.PendingSince = optionalString(st.PendingSince)
 	data.PendingRulesAdded, data.PendingRulesRemoved, data.PendingGroups, data.PendingAttachments = []types.String{}, []types.String{}, []types.String{}, []types.String{}

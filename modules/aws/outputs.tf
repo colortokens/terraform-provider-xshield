@@ -47,6 +47,11 @@ output "attachment_keys" {
   value       = keys(local.attachments_with_room)
 }
 
+output "launched_attachment_imports" {
+  description = "With adopt_launched_attachments on, the import ID of each attachment an Auto Scaling group's launch template made that this run declares, by snapshot key. The enforcement workspace's import block imports these."
+  value       = { for key in keys(local.launched_attachments) : key => data.xshield_aws_enforcement_status.this[0].launched_attachments[key] if can(local.attachments_with_room[key]) }
+}
+
 output "directory_entries" {
   description = "The SSM parameter each owning workspace's aws-group-lookup reads, keyed by handle."
   value       = { for handle, entry in local.snap.directory_entries : handle => entry.parameter_name }

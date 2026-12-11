@@ -22,6 +22,13 @@ variable "workspace" {
   default     = null
 }
 
+variable "adopt_launched_attachments" {
+  description = "Whether the module declares the attachments an Auto Scaling group's launch template made at launch, so the enforcement workspace's import block brings them into its state. Then the version that takes the group off an Auto Scaling group detaches it from the instances already running in the same apply, instead of leaving it until they are replaced. Turn it on only together with that import block: without it, the apply tries to create attachments that already exist, and AWS refuses them."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "enable_exclusive_rules" {
   description = "Whether each security group this module creates holds only the rules the snapshot declares for it, so the next apply removes a rule added to one of them outside Terraform. Set it to false to leave such a rule in place until a person removes it. Security groups of your own are never managed this way."
   type        = bool
