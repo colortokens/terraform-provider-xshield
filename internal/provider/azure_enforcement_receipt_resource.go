@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ type azureEnforcementReceiptResourceModel struct {
 	SubnetAssociations    types.Map    `tfsdk:"subnet_associations"`
 	InterfaceAssociations types.Map    `tfsdk:"interface_associations"`
 	ExclusiveRules        types.Bool   `tfsdk:"exclusive_rules"`
+	GroupsInCode          types.Set    `tfsdk:"customer_network_security_groups_in_code"`
 	ResendTrigger         types.String `tfsdk:"resend_trigger"`
 	RunID                 types.String `tfsdk:"run_id"`
 	AppliedAt             types.String `tfsdk:"applied_at"`
@@ -62,6 +64,7 @@ type wireAzureReceipt struct {
 	RunID          string                     `json:"runId,omitempty"`
 	Resources      wireAzureRenderedResources `json:"resources"`
 	ExclusiveRules bool                       `json:"exclusiveRules"`
+	GroupsInCode   []string                   `json:"customerNetworkSecurityGroupsInCode,omitempty"`
 }
 
 func (r *azureEnforcementReceiptResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -80,7 +83,8 @@ func (r *azureEnforcementReceiptResource) Schema(ctx context.Context, req resour
 			"they all exist. Xshield rejects a receipt whose version it did not publish, or whose resources omit or add to the " +
 			"snapshot's, so a partial or altered apply is never recorded as converged. An interface association may be left " +
 			"out once its network interface is gone.\n\n" +
-			"A new receipt is sent only when the applied version, a resource ID, `exclusive_rules` or `resend_trigger` changes. " +
+			"A new receipt is sent only when the applied version, a resource ID, `exclusive_rules`, " +
+			"`customer_network_security_groups_in_code` or `resend_trigger` changes. " +
 			"Azure gives a network security group or association recreated under the same name its old ID, so an apply that " +
 			"restores one changes no ID: `resend_trigger` is how such an apply still sends the receipt, so Xshield observes the " +
 			"subscription and region at once rather than at its next drift interval. If Xshield's latest " +
@@ -108,6 +112,11 @@ func (r *azureEnforcementReceiptResource) Schema(ctx context.Context, req resour
 				Description: "Whether each network security group in `network_security_groups` holds only the rules the snapshot " +
 					"declares, so the next apply removes a rule added to it outside Terraform. The `azure` enforcement module sets " +
 					"it from `enable_exclusive_rules`. Changing it sends the receipt again; it does not replace it."},
+			"customer_network_security_groups_in_code": schema.SetAttribute{ElementType: types.StringType, Optional: true,
+				Description: "Your network security groups whose own configuration writes Xshield's rules, from the " +
+					"`xshield_azure_security_rules` data source, so this apply wrote none there. Xshield shows each as waiting on " +
+					"that configuration's apply until it holds the applied version's rules, rather than as drift. The `azure` " +
+					"enforcement module sets it from `customer_network_security_groups_in_code`."},
 			"resend_trigger": schema.StringAttribute{Optional: true,
 				Description: "Any value that changes whenever the apply creates, replaces or updates a network security group or " +
 					"association the receipt names; a change sends the receipt again and is not itself sent. The `azure` " +
@@ -151,7 +160,21 @@ func azureReceiptRequest(ctx context.Context, data *azureEnforcementReceiptResou
 			InterfaceAssociations: ids(data.InterfaceAssociations),
 		},
 		ExclusiveRules: data.ExclusiveRules.ValueBool(),
+		GroupsInCode:   groupsInCode(ctx, data.GroupsInCode, &diags),
 	}, diags
+}
+
+func groupsInCode(ctx context.Context, set types.Set, diags *diag.Diagnostics) []string {
+	var ids []string
+	if set.IsNull() || set.IsUnknown() {
+		return nil
+	}
+	diags.Append(set.ElementsAs(ctx, &ids, false)...)
+	slices.Sort(ids)
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 func azureReceiptAdvice(err error) string {
@@ -311,12 +334,12 @@ func onlyGainsResendTrigger(ctx context.Context, prior, planned azureEnforcement
 }
 
 func plansHeldAzureReceipt(ctx context.Context, held wireReceipt, planned azureEnforcementReceiptResourceModel) bool {
-	if planned.SnapshotVersion.IsUnknown() || planned.Workspace.IsUnknown() || planned.ExclusiveRules.IsUnknown() {
+	if planned.SnapshotVersion.IsUnknown() || planned.Workspace.IsUnknown() || planned.ExclusiveRules.IsUnknown() || planned.GroupsInCode.IsUnknown() {
 		return false
 	}
 	sent, diags := azureReceiptRequest(ctx, &planned, "")
 	return !diags.HasError() && sent.Version == held.Version && sent.Workspace == held.Workspace &&
-		sent.ExclusiveRules == held.ExclusiveRules &&
+		sent.ExclusiveRules == held.ExclusiveRules && slices.Equal(sent.GroupsInCode, slices.Sorted(slices.Values(held.GroupsInCode))) &&
 		maps.Equal(sent.Resources.NetworkSecurityGroups, held.Resources.NetworkSecurityGroups) &&
 		maps.Equal(sent.Resources.SubnetAssociations, held.Resources.SubnetAssociations) &&
 		maps.Equal(sent.Resources.InterfaceAssociations, held.Resources.InterfaceAssociations)
@@ -341,6 +364,12 @@ func (r *azureEnforcementReceiptResource) adopt(ctx context.Context, data *azure
 	data.SubnetAssociations = toMap(a.Resources.SubnetAssociations)
 	data.InterfaceAssociations = toMap(a.Resources.InterfaceAssociations)
 	data.ExclusiveRules, data.RunID, data.AppliedAt = types.BoolValue(a.ExclusiveRules), types.StringValue(a.RunID), appliedAtValue(a.AppliedAt)
+	data.GroupsInCode = types.SetNull(types.StringType)
+	if len(a.GroupsInCode) > 0 {
+		v, d := types.SetValueFrom(ctx, types.StringType, a.GroupsInCode)
+		diags.Append(d...)
+		data.GroupsInCode = v
+	}
 }
 
 func (r *azureEnforcementReceiptResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

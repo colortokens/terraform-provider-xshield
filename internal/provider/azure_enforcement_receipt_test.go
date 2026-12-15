@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -34,12 +36,13 @@ func azureReceiptObject(t *testing.T, s schema.Schema, overrides map[string]tfty
 	values := map[string]tftypes.Value{
 		"id": str("rcpt-1"), "cloud_account_id": str(azureTestSubscription), "region": str("eastus2"),
 		"workspace": str("enforcement-azure"), "snapshot_version": str("v1"),
-		"network_security_groups": tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-web": str("/nsg/web")}),
-		"subnet_associations":     tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-api/snet": str("/snet")}),
-		"interface_associations":  tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-web/nic": str("/nic|/nsg/web")}),
-		"exclusive_rules":         tftypes.NewValue(tftypes.Bool, true),
-		"resend_trigger":          tftypes.NewValue(tftypes.String, nil),
-		"run_id":                  str(""), "applied_at": str("2026-11-18T22:40:00Z"),
+		"network_security_groups":                  tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-web": str("/nsg/web")}),
+		"subnet_associations":                      tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-api/snet": str("/snet")}),
+		"interface_associations":                   tftypes.NewValue(ids, map[string]tftypes.Value{"ct-policy-web/nic": str("/nic|/nsg/web")}),
+		"exclusive_rules":                          tftypes.NewValue(tftypes.Bool, true),
+		"resend_trigger":                           tftypes.NewValue(tftypes.String, nil),
+		"customer_network_security_groups_in_code": tftypes.NewValue(tftypes.Set{ElementType: tftypes.String}, nil),
+		"run_id": str(""), "applied_at": str("2026-11-18T22:40:00Z"),
 	}
 	for name, value := range overrides {
 		values[name] = value
@@ -140,6 +143,58 @@ func TestAzureReceiptImportAdoptsTheReceiptXshieldHolds(t *testing.T) {
 	}
 	if !plansHeldAzureReceipt(ctx, *status.Applied, want) {
 		t.Error("the held receipt is not recognised as the one a plan of the same resources sends")
+	}
+}
+
+// A group of yours your configuration writes is named, so Xshield waits on that configuration's apply rather than calling its
+// rules missing, and an import adopts the list so the next plan sends nothing new.
+func TestAzureReceiptNamesTheGroupsYourConfigurationWrites(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := azureReceiptSchema(ctx)
+	set := tftypes.Set{ElementType: tftypes.String}
+	inCode := tftypes.NewValue(set, []tftypes.Value{tftypes.NewValue(tftypes.String, "/nsg/yours-b"), tftypes.NewValue(tftypes.String, "/nsg/yours-a")})
+	var m azureEnforcementReceiptResourceModel
+	if diags := (tfsdk.Plan{Schema: s, Raw: azureReceiptObject(t, s, map[string]tftypes.Value{
+		"customer_network_security_groups_in_code": inCode})}).Get(ctx, &m); diags.HasError() {
+		t.Fatal(diags)
+	}
+	body, diags := azureReceiptRequest(ctx, &m, "")
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err = json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent["customerNetworkSecurityGroupsInCode"]; !reflect.DeepEqual(got, []any{"/nsg/yours-a", "/nsg/yours-b"}) {
+		t.Errorf("sent %v, want both groups in order", got)
+	}
+
+	held := wireReceipt{Version: "v1", Workspace: "enforcement-azure", ExclusiveRules: true, GroupsInCode: []string{"/nsg/yours-b", "/nsg/yours-a"},
+		Resources: wireRenderedResources{NetworkSecurityGroups: map[string]string{"ct-policy-web": "/nsg/web"},
+			SubnetAssociations: map[string]string{"ct-policy-api/snet": "/snet"}, InterfaceAssociations: map[string]string{"ct-policy-web/nic": "/nic|/nsg/web"}}}
+	if !plansHeldAzureReceipt(ctx, held, m) {
+		t.Error("the held receipt naming the same groups is not the one the plan sends")
+	}
+	held.GroupsInCode = nil
+	if plansHeldAzureReceipt(ctx, held, m) {
+		t.Error("a held receipt naming none is taken for one naming both")
+	}
+
+	var adopted azureEnforcementReceiptResourceModel
+	var adoptDiags diag.Diagnostics
+	(&azureEnforcementReceiptResource{}).adopt(ctx, &adopted, wireConvergence{Applied: &wireReceipt{GroupsInCode: []string{"/nsg/yours-a"}}}, &adoptDiags)
+	if adoptDiags.HasError() || len(adopted.GroupsInCode.Elements()) != 1 {
+		t.Errorf("adopted %v, want the held group", adopted.GroupsInCode)
+	}
+	(&azureEnforcementReceiptResource{}).adopt(ctx, &adopted, wireConvergence{Applied: &wireReceipt{}}, &adoptDiags)
+	if !adopted.GroupsInCode.IsNull() {
+		t.Errorf("adopted %v from a receipt naming none, want null as the module sets it", adopted.GroupsInCode)
 	}
 }
 
