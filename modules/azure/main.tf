@@ -601,7 +601,9 @@ resource "xshield_azure_enforcement_receipt" "this" {
   workspace        = local.workspace
   snapshot_version = local.snap.version
   exclusive_rules  = var.enable_exclusive_rules
-  resend_trigger   = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_allow_rules[*].id, terraform_data.xshield_applied_customer_deny_rules[*].id))
+  # Named so Xshield shows each group as waiting on its configuration's apply, not as drift; an empty list sends none.
+  customer_network_security_groups_in_code = length(local.customer_network_security_groups_in_code) > 0 ? local.customer_network_security_groups_in_code : null
+  resend_trigger                           = join(",", concat([for key in sort(keys(terraform_data.xshield_applied_resources)) : terraform_data.xshield_applied_resources[key].id], terraform_data.xshield_applied_customer_allow_rules[*].id, terraform_data.xshield_applied_customer_deny_rules[*].id))
 
   network_security_groups = local.network_security_group_ids
   subnet_associations     = { for key, association in azurerm_subnet_network_security_group_association.this : key => association.id if !contains(concat(keys(local.held_subnets), keys(local.contained_subnets)), key) }

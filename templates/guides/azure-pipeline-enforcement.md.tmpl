@@ -102,7 +102,7 @@ resource "azurerm_network_security_group" "app" {
 }
 ```
 
-The enforcement apply leaves a group listed in `customer_network_security_groups_in_code` to that workspace: only its apply writes Xshield's rules into the group, or puts them back after drift. Run your workspace after each enforcement apply. `version` reads the version the enforcement workspace last applied, so the group gets the rules of the version the subscription's other groups hold. Until your workspace applies, the group keeps the previous version's rules. `current_security_rules` keeps Xshield's rules at the priorities they hold.
+The enforcement apply leaves a group listed in `customer_network_security_groups_in_code` to that workspace: only its apply writes Xshield's rules into the group, or puts them back after drift. Run your workspace after each enforcement apply. `version` reads the version the enforcement workspace last applied, so the group gets the rules of the version the subscription's other groups hold. Until your workspace applies, the group keeps the previous version's rules. `current_security_rules` keeps Xshield's rules at the priorities they hold. The enforcement apply's receipt names the group, so Xshield shows it as waiting on your workspace's apply, with a `customerGroupAwaitingYourApply` notice naming the rules it lacks, rather than as drift.
 
 If a workspace writes one of these groups with its rules inline without this data source, the enforcement workspace's `xshield_customer_groups_written_whole` check warns, naming the group: list it in `customer_network_security_groups_in_code`.
 

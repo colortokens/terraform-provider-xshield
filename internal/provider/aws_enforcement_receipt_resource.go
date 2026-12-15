@@ -158,6 +158,8 @@ type wireReceipt struct {
 	AppliedAt      *time.Time            `json:"appliedAt,omitempty"`
 	Resources      wireRenderedResources `json:"resources"`
 	ExclusiveRules bool                  `json:"exclusiveRules"`
+	// GroupsInCode is sent only by an Azure receipt.
+	GroupsInCode []string `json:"customerNetworkSecurityGroupsInCode,omitempty"`
 }
 
 type wireConvergence struct {

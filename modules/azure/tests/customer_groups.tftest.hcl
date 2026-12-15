@@ -186,6 +186,10 @@ run "a_group_whose_configuration_declares_its_rules_inline_is_left_to_it" {
     && output.customer_security_rule_adoptions == { allow = {}, deny = {} })
     error_message = "A group listed as declared in code, whatever the case of its ID, must get no rule resource and nothing to adopt: its configuration is the group's only writer, as a write of the group as a whole removes the rules it does not declare."
   }
+  assert {
+    condition     = xshield_azure_enforcement_receipt.this[0].customer_network_security_groups_in_code == toset(["/subscriptions/11111111-2222-3333-4444-555555555555/resourcegroups/rg-net/providers/microsoft.network/networksecuritygroups/nsg-snet-owner"])
+    error_message = "The receipt must name the group, so Xshield waits on its configuration's apply rather than calling Xshield's rules missing from it."
+  }
 }
 
 run "a_group_of_yours_xshield_saw_written_whole_is_named_until_it_is_listed" {
@@ -315,6 +319,10 @@ run "applying_sends_the_receipt_again_when_a_rule_in_your_group_is_written" {
   assert {
     condition     = strcontains(xshield_azure_enforcement_receipt.this[0].resend_trigger, terraform_data.xshield_applied_customer_allow_rules[0].id) && strcontains(xshield_azure_enforcement_receipt.this[0].resend_trigger, terraform_data.xshield_applied_customer_deny_rules[0].id)
     error_message = "The receipt's resend trigger must carry the record of the rules written into your group."
+  }
+  assert {
+    condition     = xshield_azure_enforcement_receipt.this[0].customer_network_security_groups_in_code == null
+    error_message = "With no group listed the receipt names none, as an older module's does."
   }
 }
 
