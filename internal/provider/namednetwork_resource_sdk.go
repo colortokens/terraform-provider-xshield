@@ -3,6 +3,8 @@
 package provider
 
 import (
+	"slices"
+
 	tfTypes "github.com/colortokens/terraform-provider-xshield/internal/provider/types"
 	"github.com/colortokens/terraform-provider-xshield/internal/sdk/models/shared"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -144,6 +146,7 @@ func (r *NamedNetworkResourceModel) RefreshFromSharedNamednetworkNamedNetwork(re
 		r.AssignedByTagBasedPolicy = types.BoolPointerValue(resp.AssignedByTagBasedPolicy)
 		r.ColortokensManaged = types.BoolPointerValue(resp.ColortokensManaged)
 		r.ID = types.StringPointerValue(resp.ID)
+		held := r.IPRanges
 		r.IPRanges = []tfTypes.NamednetworkRange{}
 		if len(r.IPRanges) > len(resp.IPRanges) {
 			r.IPRanges = r.IPRanges[:len(resp.IPRanges)]
@@ -161,6 +164,7 @@ func (r *NamedNetworkResourceModel) RefreshFromSharedNamednetworkNamedNetwork(re
 				r.IPRanges[ipRangesCount].IPRange = ipRanges1.IPRange
 			}
 		}
+		r.IPRanges = namedNetworkRangesInHeldOrder(held, r.IPRanges)
 		r.NamedNetworkAssignments = types.Int64PointerValue(resp.NamedNetworkAssignments)
 
 		r.NamedNetworkDescription = types.StringPointerValue(resp.NamedNetworkDescription)
@@ -175,4 +179,20 @@ func (r *NamedNetworkResourceModel) RefreshFromSharedNamednetworkNamedNetwork(re
 
 		r.UsergroupNamedNetworkAssignments = types.Int64PointerValue(resp.UsergroupNamedNetworkAssignments)
 	}
+}
+
+// The API returns ranges in its own order; keeping the held order stops a diff at every plan.
+func namedNetworkRangesInHeldOrder(held, read []tfTypes.NamednetworkRange) []tfTypes.NamednetworkRange {
+	remaining := slices.Clone(read)
+	ordered := make([]tfTypes.NamednetworkRange, 0, len(read))
+	for _, h := range held {
+		if h.IPRange.IsNull() || h.IPRange.IsUnknown() {
+			continue
+		}
+		if i := slices.IndexFunc(remaining, func(r tfTypes.NamednetworkRange) bool { return r.IPRange.Equal(h.IPRange) }); i >= 0 {
+			ordered = append(ordered, remaining[i])
+			remaining = slices.Delete(remaining, i, i+1)
+		}
+	}
+	return append(ordered, remaining...)
 }
