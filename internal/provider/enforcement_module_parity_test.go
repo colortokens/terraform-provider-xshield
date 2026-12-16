@@ -35,6 +35,11 @@ var enforcementModuleDifferences = map[string]string{
 		"in the group itself, ahead of its allows.",
 	"output directory_entries": "On AWS the workspace that owns a database attaches its group, through a directory parameter. On Azure a " +
 		"database or function is reached through its subnet, which the azure module associates itself.",
+	"variable adopt_launched_attachments": "On AWS an Auto Scaling group's launch template attaches Xshield's group to the " +
+		"instances it launches, outside Terraform, so the workspace imports those attachments to take the group off them later. On " +
+		"Azure a uniform scale set's instances take Xshield's group only on their subnet, which the module associates itself, so " +
+		"nothing is attached outside it to import.",
+	"output launched_attachment_imports": "See adopt_launched_attachments.",
 	"variable customer_network_security_groups_in_code": "On AWS Xshield's rules reach a group of yours only through " +
 		"xshield_aws_security_group_rules in that group's own configuration. On Azure the module writes them into a group of yours as " +
 		"rules of their own, except in a group whose configuration declares its rules inline, which this lists.",

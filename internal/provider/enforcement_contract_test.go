@@ -302,3 +302,21 @@ func TestStatusMapsTheHandOverForImport(t *testing.T) {
 		t.Errorf("hand-over %v once the pipeline owns the account, want an empty map", data.HandOverGroups)
 	}
 }
+
+// The status names what a launch template attached, so a workspace that adopts it imports it; an empty map otherwise.
+func TestStatusMapsTheLaunchedAttachmentsForImport(t *testing.T) {
+	t.Parallel()
+	var st wireStatus
+	if err := json.Unmarshal([]byte(`{"state":"converged","launchedAttachments":{"asg/web-asg/eni-web-3":"eni-web-3_sg-0asg"}}`), &st); err != nil {
+		t.Fatal(err)
+	}
+	var data awsEnforcementStatusDataSourceModel
+	setStatus(&data, st)
+	if got := data.LaunchedAttachments.Elements()["asg/web-asg/eni-web-3"]; got == nil || got.String() != `"eni-web-3_sg-0asg"` {
+		t.Errorf("launched attachments %v", data.LaunchedAttachments)
+	}
+	setStatus(&data, wireStatus{State: "converged"})
+	if data.LaunchedAttachments.IsNull() || len(data.LaunchedAttachments.Elements()) != 0 {
+		t.Errorf("launched attachments %v with none launched, want an empty map", data.LaunchedAttachments)
+	}
+}

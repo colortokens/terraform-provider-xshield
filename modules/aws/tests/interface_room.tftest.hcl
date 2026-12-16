@@ -321,3 +321,78 @@ run "an_interface_whose_limit_is_not_discovered_is_counted_against_the_aws_defau
     error_message = "four groups and two of ours pass the AWS default of five, so neither is attached"
   }
 }
+
+# An instance an Auto Scaling group's template launched already carries the group. Unless the workspace adopts such
+# attachments, the module declares none for it, as AWS would refuse to attach the group again.
+run "an_attachment_a_launch_template_made_is_left_alone_unless_adopted" {
+  command = plan
+
+  override_data {
+    target = data.xshield_aws_enforcement_status.this[0]
+    values = { applied_attachments = {}, handover_attachments = {}, launched_attachments = { "i-0a1/eni-0b2" = "eni-0b2_sg-0ours" } }
+  }
+  override_data {
+    target = data.aws_network_interfaces.present[0]
+    values = { ids = ["eni-0a1", "eni-0b2"] }
+  }
+
+  assert {
+    condition     = !contains(keys(aws_network_interface_sg_attachment.this), "i-0a1/eni-0b2")
+    error_message = "without adopt_launched_attachments the launched attachment is not declared"
+  }
+}
+
+# Adopted, the launched attachment is declared, for the workspace's import block to bring into its state. It is
+# already on its interface, so it takes no room and needs no interface read.
+run "an_adopted_launch_attachment_is_declared_and_takes_no_room" {
+  command = plan
+
+  variables {
+    adopt_launched_attachments = true
+  }
+
+  override_data {
+    target = data.xshield_aws_enforcement_status.this[0]
+    values = { applied_attachments = {}, handover_attachments = {}, launched_attachments = { "i-0a1/eni-0b2" = "eni-0b2_sg-0ours" } }
+  }
+  override_data {
+    target = data.aws_network_interfaces.present[0]
+    values = { ids = ["eni-0a1", "eni-0b2"] }
+  }
+
+  assert {
+    condition     = contains(output.attachment_keys, "i-0a1/eni-0b2") && aws_network_interface_sg_attachment.this["i-0a1/eni-0b2"].network_interface_id == "eni-0b2"
+    error_message = "the adopted launch attachment is declared on its interface"
+  }
+  assert {
+    condition     = output.launched_attachment_imports == { "i-0a1/eni-0b2" = "eni-0b2_sg-0ours" }
+    error_message = "the workspace's import block gets the launch attachment's import ID"
+  }
+  assert {
+    condition     = !contains(keys(data.aws_network_interface.receiving), "eni-0b2")
+    error_message = "an adopted launch attachment is already on its interface, so its room is not counted"
+  }
+  assert {
+    condition     = output.summary.interface_attachments == run.an_attachment_a_launch_template_made_is_left_alone_unless_adopted.summary.interface_attachments + 1 && anytrue([for line in output.review : strcontains(line, "${output.summary.interface_attachments} interface attachments")])
+    error_message = "the summary and review count the adopted attachment, as they do once the version lists it, so the apply after the import changes no output"
+  }
+}
+
+# An adopted launch attachment whose instance went since the status was read has no interface to import from.
+run "an_adopted_launch_attachment_whose_interface_is_gone_is_not_declared" {
+  command = plan
+
+  variables {
+    adopt_launched_attachments = true
+  }
+
+  override_data {
+    target = data.xshield_aws_enforcement_status.this[0]
+    values = { applied_attachments = {}, handover_attachments = {}, launched_attachments = { "i-0a1/eni-0b2" = "eni-0b2_sg-0ours" } }
+  }
+
+  assert {
+    condition     = !contains(output.attachment_keys, "i-0a1/eni-0b2")
+    error_message = "the launch attachment of a gone interface is not declared"
+  }
+}

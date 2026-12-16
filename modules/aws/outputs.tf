@@ -20,7 +20,7 @@ output "summary" {
     version                     = local.snap.version
     security_groups             = length(local.snap.security_groups)
     rules                       = length(local.snap.ingress_rules) + length(local.snap.egress_rules)
-    interface_attachments       = length(local.snap.interface_attachments)
+    interface_attachments       = length(local.declared_attachments)
     attached_by_owner           = sort(keys(local.snap.directory_entries))
     withdrawing_security_groups = local.snap.withdrawing_security_groups
     network_acl_entries         = length(local.snap.network_acl_entries)
@@ -45,6 +45,11 @@ output "network_acl_entry_keys" {
 output "attachment_keys" {
   description = "The interface attachments this run declares, by snapshot key: the snapshot's, less any whose interface no longer exists or has no room. The recovery and hand-over import blocks import only these."
   value       = keys(local.attachments_with_room)
+}
+
+output "launched_attachment_imports" {
+  description = "With adopt_launched_attachments on, the import ID of each attachment an Auto Scaling group's launch template made that this run declares, by snapshot key. The enforcement workspace's import block imports these."
+  value       = { for key in keys(local.launched_attachments) : key => data.xshield_aws_enforcement_status.this[0].launched_attachments[key] if can(local.attachments_with_room[key]) }
 }
 
 output "directory_entries" {

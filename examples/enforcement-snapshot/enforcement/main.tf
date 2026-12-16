@@ -32,7 +32,19 @@ module "xshield_enforcement" {
   #   source = "github.com/colortokens/terraform-provider-xshield//modules/aws?ref=v26.4.1"
   source = "../../../modules/aws"
 
+  adopt_launched_attachments = true
+
   tags = { "cost-center" = "platform-security" }
+}
+
+# An Auto Scaling group's launch template attaches Xshield's group to each instance it launches. This brings those
+# attachments into the workspace's state, so a version that takes the group off detaches it from running instances in
+# the same apply. Keep it for as long as adopt_launched_attachments is on: an attachment already in the state is not
+# imported again.
+import {
+  for_each = module.xshield_enforcement.launched_attachment_imports
+  to       = module.xshield_enforcement.aws_network_interface_sg_attachment.this[each.key]
+  id       = each.value
 }
 
 variable "region" {
