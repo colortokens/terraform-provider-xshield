@@ -20,7 +20,7 @@ output "summary" {
     version                     = local.snap.version
     security_groups             = length(local.snap.security_groups)
     rules                       = length(local.snap.ingress_rules) + length(local.snap.egress_rules)
-    interface_attachments       = length(local.snap.interface_attachments)
+    interface_attachments       = length(local.declared_attachments)
     attached_by_owner           = sort(keys(local.snap.directory_entries))
     withdrawing_security_groups = local.snap.withdrawing_security_groups
     network_acl_entries         = length(local.snap.network_acl_entries)

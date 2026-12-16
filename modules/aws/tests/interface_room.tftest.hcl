@@ -372,6 +372,10 @@ run "an_adopted_launch_attachment_is_declared_and_takes_no_room" {
     condition     = !contains(keys(data.aws_network_interface.receiving), "eni-0b2")
     error_message = "an adopted launch attachment is already on its interface, so its room is not counted"
   }
+  assert {
+    condition     = output.summary.interface_attachments == run.an_attachment_a_launch_template_made_is_left_alone_unless_adopted.summary.interface_attachments + 1 && anytrue([for line in output.review : strcontains(line, "${output.summary.interface_attachments} interface attachments")])
+    error_message = "the summary and review count the adopted attachment, as they do once the version lists it, so the apply after the import changes no output"
+  }
 }
 
 # An adopted launch attachment whose instance went since the status was read has no interface to import from.

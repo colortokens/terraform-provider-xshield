@@ -104,8 +104,9 @@ locals {
     )...
   }
 
-  review_interfaces      = { for attachment in values(local.snap.interface_attachments) : attachment.security_group => attachment.network_interface_id... }
-  review_interface_owner = { for attachment in values(local.snap.interface_attachments) : attachment.network_interface_id => attachment.security_group... if !lookup(local.review_is_cohort, attachment.security_group, false) }
+  # Over the declared attachments, so a launch attachment this run adopts reads as it does once the version lists it.
+  review_interfaces      = { for attachment in values(local.declared_attachments) : attachment.security_group => attachment.network_interface_id... }
+  review_interface_owner = { for attachment in values(local.declared_attachments) : attachment.network_interface_id => attachment.security_group... if !lookup(local.review_is_cohort, attachment.security_group, false) }
   review_handles = {
     for pair in flatten([for entry in values(local.snap.directory_entries) : [for key in entry.security_groups : { group = key, handle = entry.handle }]]) : pair.group => pair.handle...
   }
@@ -171,7 +172,7 @@ locals {
     [
       "${length(local.review_groups)} ${length(local.review_groups) == 1 ? "group" : "groups"}",
       "${length(local.snap.ingress_rules) + length(local.snap.egress_rules)} ${length(local.snap.ingress_rules) + length(local.snap.egress_rules) == 1 ? "rule" : "rules"}",
-      "${length(local.snap.interface_attachments)} interface ${length(local.snap.interface_attachments) == 1 ? "attachment" : "attachments"}",
+      "${length(local.declared_attachments)} interface ${length(local.declared_attachments) == 1 ? "attachment" : "attachments"}",
     ],
     length(local.snap.network_acl_entries) == 0 ? [] : ["${length(local.snap.network_acl_entries)} network ACL ${length(local.snap.network_acl_entries) == 1 ? "entry" : "entries"}"],
   )
