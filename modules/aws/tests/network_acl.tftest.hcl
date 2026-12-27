@@ -171,8 +171,8 @@ run "reviews_how_far_a_network_acl_reaches" {
     error_message = "the review repeats Xshield's notice of how far the network ACL reaches"
   }
   assert {
-    condition     = length([for line in output.review : line if startswith(line, "Network ACL acl-0c2d")]) == 0
-    error_message = "the review repeats no other notice"
+    condition     = contains(output.review, "Notice networkAclNotObserved for acl-0c2d: The cloud connector has not read this network ACL.")
+    error_message = "the review repeats Xshield's other notices too"
   }
   assert {
     condition     = output.review[length(output.review) - 1] == "Version v42 holds 1 group, 0 rules, 0 interface attachments and 2 network ACL entries for 123456789012/us-east-1."

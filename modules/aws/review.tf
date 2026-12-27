@@ -35,6 +35,7 @@ locals {
       kept        = try(rule.tags["ct:origin"], "") == "kept"
       split_group = try(rule.tags["ct:split-group"], "")
       change_set  = try(rule.tags["ct:change-set"], "")
+      test        = try(rule.tags["ct:mode"], "") == "test"
     } if lookup(local.review_is_described, rule.security_group, false)
   ]
 
@@ -42,11 +43,11 @@ locals {
   review_rules = [
     for rule in local.review_rule_facts : merge(rule, {
       span = contains(["tcp", "udp"], rule.protocol) && (rule.from_port == null || rule.from_port == -1) ? "00000:65535" : format("%05d:%05d", coalesce(rule.from_port, -1), coalesce(rule.to_port, -1))
-      note = !rule.kept ? (rule.label == "" ? "" : " (template ${rule.label})") : format(
+      note = join("", [!rule.kept ? (rule.label == "" ? "" : " (template ${rule.label})") : format(
         ", kept from %s%s",
         rule.label == "" && rule.split_group == "" ? "a customer group" : "customer group ${join(" ", compact([rule.label, rule.label == "" || rule.split_group == "" ? rule.split_group : "(${rule.split_group})"]))}",
         rule.change_set == "" ? "" : " under change set ${rule.change_set}",
-      )
+      ), rule.test ? ", in test" : ""])
     })
   ]
 
@@ -161,12 +162,15 @@ locals {
       join(" and ", compact([join(", ", slice(local.review_network_acl_names[key], 0, length(local.review_network_acl_names[key]) - 1)), local.review_network_acl_names[key][length(local.review_network_acl_names[key]) - 1]])),
     )
   ]
-  # AWS applies a network ACL to every resource in its subnets. Xshield's notice of one that blocks for more than the
-  # template's workloads is repeated while it is about this version.
-  review_network_acl_reach = [
-    for notice in try(tolist(data.xshield_aws_enforcement_status.this[0].notices), []) : "Network ACL ${notice.group}: ${notice.message}."
-    if notice.code == "networkAclReach" && try(data.xshield_aws_enforcement_status.this[0].expected_version == local.snap.version, false)
-  ]
+  # Xshield's notices are about its latest version, so a plan of any other version repeats none. They are sorted so
+  # that a change in the order Xshield sends them does not show as a change in the plan.
+  review_notices = sort([
+    for notice in try(tolist(data.xshield_aws_enforcement_status.this[0].notices), []) : (
+      notice.code == "networkAclReach" ? "Network ACL ${notice.group}: ${notice.message}." :
+      "Notice ${notice.code} for ${coalesce(notice.asset_name, notice.group, notice.asset_id, "${local.account_id}/${local.region}")}: ${trimsuffix(notice.message, ".")}."
+    )
+    if try(data.xshield_aws_enforcement_status.this[0].expected_version == local.snap.version, false)
+  ])
   review_counts = concat(
     [
       "${length(local.review_groups)} ${length(local.review_groups) == 1 ? "group" : "groups"}",
@@ -182,7 +186,7 @@ locals {
       "${length(local.review_groups) - length(local.review_described)} more ${length(local.review_groups) - length(local.review_described) == 1 ? "group is" : "groups are"} not described here. Raise review_max_groups to describe them.",
     ],
     local.review_network_acl_lines,
-    local.review_network_acl_reach,
+    local.review_notices,
     [format(
       "Version %s holds %s for %s/%s.",
       substr(local.snap.version, 0, 12),

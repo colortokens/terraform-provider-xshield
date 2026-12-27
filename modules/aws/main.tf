@@ -208,11 +208,11 @@ locals {
 # new group, counted against the limit Xshield discovered, or the AWS default where it
 # has discovered none: the others are left out with a warning, the receipt leaves them
 # out, and Xshield refuses the workload once discovery shows the interface full. Only those
-# interfaces, and the groups new to them, are read. A version with network ACL entries
-# reads the status too, for the review's account of how far each network ACL reaches,
-# and a version with groups reads it for the groups the last receipt holds.
+# interfaces, and the groups new to them, are read. The status is read for every published
+# version, one that holds nothing too: the review repeats Xshield's notices, and a
+# version whose every workload is refused has notices and nothing else.
 data "xshield_aws_enforcement_status" "this" {
-  count = length(local.attachments) > 0 || length(local.snap.network_acl_entries) > 0 || length(local.snap.security_groups) > 0 ? 1 : 0
+  count = local.snap.published ? 1 : 0
 
   cloud_account_id = local.account_id
   region           = local.region

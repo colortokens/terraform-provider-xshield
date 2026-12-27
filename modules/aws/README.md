@@ -79,12 +79,14 @@ Every sentence names its group, so it reads on its own when the plan hides the o
 - The first sentence for a group says whose it is and who attaches it. A workload is named by its instance ID or its handle, which is the only name the snapshot holds for it. A cohort group names the workloads it is for, the ID of the customer group whose access it keeps, and the change set. A group being withdrawn says so.
 - Then comes one sentence for each set of ports the group allows: `from` its sources for ingress rules, `to` its destinations for egress rules. Ports read as `TCP 22`, `TCP 8000-8100`, `TCP 22, 80 and 443`, `all TCP`, or `all traffic` for every protocol. Ranges that run from port 0 to port 65535 and leave ports out between them read by what they leave out: 0-79 with 81-65535 is `all TCP except 80`.
 - A sentence names the rules' template in brackets, taken from the end of each rule's description. A rule that a workload's own group keeps for a change set names the customer group and the change set instead.
+- A rule that Xshield has only in test ends its sentence with `in test`, such as `Group for i-0a1 allows TCP 8080 from 10.0.0.0/8 (template Admin), in test.`
 - One sentence for each address a network ACL blocks, such as `Network ACL acl-0a1b denies all inbound traffic from 203.0.113.7/32, which the malicious IP block template blocks.`
+- One sentence for each notice Xshield has about the version, such as a change it refused or holds: `Notice assetRefused for i-0b2:` and then Xshield's message. A notice of how far a network ACL reaches starts with the network ACL instead. The [`xshield_aws_enforcement_status`](../../docs/data-sources/aws_enforcement_status.md) data source lists the codes. A plan of a pinned older version repeats no notice.
 - The last sentence counts the groups, rules and interface attachments, and the network ACL entries when there are any. It starts with the first twelve characters of the version, so anything that changes the version changes at least that sentence.
 
 Two limits keep the output short enough to read. A sentence names five sources, destinations or workloads and counts the rest. The output describes `review_max_groups` groups, 50 unless you set it: cohort groups first, then the rest in key order. One sentence counts the groups past that number. A change these limits hide still changes the last sentence, and the plan's resource changes show it in full.
 
-While Xshield has published nothing, the output is one sentence that says so. For a version that holds nothing, it is the last sentence alone.
+While Xshield has published nothing, the output is one sentence that says so. For a version that holds nothing, it is that version's notices and the last sentence.
 
 ## Inputs
 
