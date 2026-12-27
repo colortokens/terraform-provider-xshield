@@ -175,8 +175,8 @@ func TestReadKeepsTheOrderOfAStateWhoseAssetPeersWereReadAsNull(t *testing.T) {
 	}
 }
 
-// Ticket 25681: after a change of only the description, a path restricted to one asset keeps that asset, and the
-// refresh that follows finds it, so the next plan has nothing to change.
+// A change of only the description must keep the asset of a path restricted to one asset. The
+// refresh that follows must find it, so the next plan has nothing to change.
 func TestChangingOnlyTheDescriptionKeepsAPathsAssetPeer(t *testing.T) {
 	ctx := context.Background()
 	client, record := newTemplateAPI(t, `{"templateName":"db","templateDescription":"after","templateType":"application-template","templatePaths":[
