@@ -58,6 +58,12 @@ resource "oci_core_network_security_group" "this" {
   vcn_id         = each.value.vcn_id
   display_name   = each.value.name
   freeform_tags  = merge(var.freeform_tags, each.value.freeform_tags)
+
+  # Without this, the apply that withdraws a policy fails with 412 because OCI still sees a network card on the group,
+  # and it leaves an empty group behind. With it, the same apply closes the port and the next plan is clean.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # A snapshot rule allows one address in one direction; traffic no rule allows is decided as before, by the security
