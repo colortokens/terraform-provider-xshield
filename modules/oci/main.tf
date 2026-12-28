@@ -26,6 +26,31 @@ check "xshield_published" {
   }
 }
 
+# Xshield names each virtual machine it refused, with the reason, in the notices of its status. Only notices for the
+# version this run applies are shown, so one left from an older version does not appear.
+data "xshield_oci_enforcement_status" "this" {
+  count = local.snap.published ? 1 : 0
+
+  cloud_account_id = var.cloud_account_id
+  region           = var.region
+}
+
+locals {
+  notices = local.snap.published ? [
+    for notice in try(tolist(data.xshield_oci_enforcement_status.this[0].notices), []) :
+    "${coalesce(notice.asset_name, notice.asset_id, notice.group, "tenancy")}: ${notice.message}"
+    if try(data.xshield_oci_enforcement_status.this[0].expected_version == local.snap.version, false)
+  ] : []
+}
+
+# A refused virtual machine gets no group, so nothing in the plan changes for it; this warning is how the plan says so.
+check "xshield_notices" {
+  assert {
+    condition     = length(local.notices) == 0
+    error_message = "Xshield left out part of this version, and the plan shows no change for it: ${join(" | ", local.notices)}"
+  }
+}
+
 resource "oci_core_network_security_group" "this" {
   for_each = local.snap.network_security_groups
 

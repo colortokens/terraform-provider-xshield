@@ -37,3 +37,8 @@ output "network_card_attachments" {
     }
   }
 }
+
+output "notices" {
+  description = "One sentence for each virtual machine or group that Xshield left out of the applied version, with its reason. Empty when nothing was left out. Export it from the root module and a plan shows a new refusal under Changes to Outputs."
+  value       = local.notices
+}

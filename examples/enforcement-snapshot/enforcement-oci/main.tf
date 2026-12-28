@@ -53,3 +53,8 @@ output "network_security_group_ids" {
   description = "The OCID of each Xshield asset's group, keyed by the OCID of its virtual machine."
   value       = module.xshield_enforcement.network_security_group_ids
 }
+
+output "notices" {
+  description = "Each virtual machine or group Xshield left out of the applied version, with its reason."
+  value       = module.xshield_enforcement.notices
+}

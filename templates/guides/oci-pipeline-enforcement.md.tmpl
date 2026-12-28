@@ -31,7 +31,7 @@ module "xshield_enforcement" {
 }
 ```
 
-The [`enforcement-oci`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/enforcement-oci) example is a whole workspace. **Done when** the plan lists a network security group and its rules for each virtual machine Xshield enforces, and the apply ends with a receipt: `xshield_oci_enforcement_status` then reports `converged`.
+The [`enforcement-oci`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/enforcement-oci) example is a whole workspace. **Done when** the plan lists a network security group and its rules for each virtual machine Xshield enforces, and the apply ends with a receipt: `xshield_oci_enforcement_status` then reports `converged`. Converged means the groups and rules exist; it does not mean the traffic is enforced. A group has no effect until you put it on the network card in Step 3. A virtual machine Xshield refused has no group, and the module's `notices` output and a warning in the plan name it with the reason.
 
 ## Step 3: Put each group on its virtual machine
 
@@ -43,4 +43,4 @@ create_vnic_details {
 }
 ```
 
-Xshield enforces a virtual machine it has discovered, so a new virtual machine gets its group on the apply after the one that creates it. A virtual machine Xshield refuses has no group; `xshield_oci_enforcement_status` names the reason in `notices`.
+Xshield enforces a virtual machine it has discovered, so a new virtual machine gets its group on the apply after the one that creates it. A virtual machine Xshield refuses has no group. The `notices` output of the module names it with the reason; export it from the root module to see a new refusal under `Changes to Outputs`.

@@ -30,21 +30,21 @@ mock_provider "xshield" {
       rules = {
         "ct-app-vm/in/6/8080-8080/10.0.1.20/32" = {
           network_security_group = "ct-app-vm", direction = "INGRESS", protocol = "6", cidr = "10.0.1.20/32"
-          from_port = 8080, to_port = 8080, description = "Template: app"
+          from_port              = 8080, to_port = 8080, description = "Template: app"
         }
         "ct-app-vm/out/17/53-53/10.0.2.30/32" = {
           network_security_group = "ct-app-vm", direction = "EGRESS", protocol = "17", cidr = "10.0.2.30/32"
-          from_port = 53, to_port = 53, description = null
+          from_port              = 53, to_port = 53, description = null
         }
         "ct-db-vm/in/all/-/10.0.1.10/32" = {
           network_security_group = "ct-db-vm", direction = "INGRESS", protocol = "all", cidr = "10.0.1.10/32"
-          from_port = null, to_port = null, description = "Template: db"
+          from_port              = null, to_port = null, description = "Template: db"
         }
       }
       vnic_attachments = {
         "ct-app-vm/ocid1.vnic.oc1.iad.exampleappvnic" = {
           network_security_group = "ct-app-vm", vnic_id = "ocid1.vnic.oc1.iad.exampleappvnic"
-          instance_id = "ocid1.instance.oc1.iad.exampleappvm", slot_limit = 5
+          instance_id            = "ocid1.instance.oc1.iad.exampleappvm", slot_limit = 5
         }
       }
       assets = {
@@ -52,6 +52,10 @@ mock_provider "xshield" {
         "ocid1.instance.oc1.iad.examplerefusedvm" = { network_security_group = null, attached_by = "owner" }
       }
     }
+  }
+
+  mock_data "xshield_oci_enforcement_status" {
+    defaults = { expected_version = "v42", notices = [] }
   }
 }
 
@@ -142,4 +146,48 @@ run "refuses_a_tag_that_would_hide_a_group_from_the_connector" {
   }
 
   expect_failures = [var.freeform_tags]
+}
+
+run "names_a_refused_virtual_machine_with_its_reason" {
+  command = apply
+
+  override_data {
+    target = data.xshield_oci_enforcement_status.this[0]
+    values = {
+      expected_version = "v42"
+      notices = [{
+        code       = "assetRefused", reason = "NO_FREE_SLOT", asset_id = "ocid1.instance.oc1.iad.examplerefusedvm"
+        asset_name = "crm-db", group = null, since = "2026-01-01T00:00:00Z"
+        message    = "the network card has no free slot for a group"
+      }]
+    }
+  }
+
+  assert {
+    condition     = length(output.notices) == 1 && output.notices[0] == "crm-db: the network card has no free slot for a group"
+    error_message = "a refused virtual machine is named in the notices output with Xshield's message"
+  }
+
+  expect_failures = [check.xshield_notices]
+}
+
+run "ignores_a_notice_left_from_another_version" {
+  command = apply
+
+  override_data {
+    target = data.xshield_oci_enforcement_status.this[0]
+    values = {
+      expected_version = "v41"
+      notices = [{
+        code       = "assetRefused", reason = "NO_FREE_SLOT", asset_id = "ocid1.instance.oc1.iad.examplerefusedvm"
+        asset_name = "crm-db", group = null, since = "2026-01-01T00:00:00Z"
+        message    = "the network card has no free slot for a group"
+      }]
+    }
+  }
+
+  assert {
+    condition     = length(output.notices) == 0
+    error_message = "a notice of an older version is not shown for this one"
+  }
 }

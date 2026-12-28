@@ -27,5 +27,6 @@ resource "oci_core_instance" "app" {
 
 Xshield enforces a virtual machine it has discovered, so a new virtual machine gets its group on the apply after the one that creates it.
 
-`network_security_group_ids` is keyed by the OCID of the virtual machine. Read `xshield_oci_enforcement_status` to see
-the policy Xshield expects, what it refused and any drift.
+`network_security_group_ids` is keyed by the OCID of the virtual machine. The `notices` output names each virtual machine
+Xshield refused, with the reason, and the plan shows a warning for it; export `notices` from the root module to see a
+new refusal under `Changes to Outputs`. Read `xshield_oci_enforcement_status` to see the policy Xshield expects and any drift.
