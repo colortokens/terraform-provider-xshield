@@ -25,6 +25,7 @@ const peerTestTemplateID = "tmpl-db"
 type templateAPIRecord struct {
 	mu       sync.Mutex
 	appended []shared.MetadataPath
+	deducted int
 }
 
 func newTemplateAPI(t *testing.T, template string) (*sdk.Xshield, *templateAPIRecord) {
@@ -48,7 +49,12 @@ func newTemplateAPI(t *testing.T, template string) (*sdk.Xshield, *templateAPIRe
 			record.mu.Unlock()
 			w.WriteHeader(http.StatusAccepted)
 		case r.Method == http.MethodDelete && r.URL.Path == base+"/deduct":
+			record.mu.Lock()
+			record.deducted++
+			record.mu.Unlock()
 			w.WriteHeader(http.StatusAccepted)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/templates/"+peerTestTemplateID:
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusTeapot)
 		}
@@ -166,5 +172,56 @@ func TestReadKeepsTheOrderOfAStateWhoseAssetPeersWereReadAsNull(t *testing.T) {
 	}
 	if read.TemplatePaths[0].SourceAssetID.ValueString() != "client-asset" {
 		t.Errorf("source_asset_id read back = %q, want client-asset", read.TemplatePaths[0].SourceAssetID.ValueString())
+	}
+}
+
+// A change of only the description must keep the asset of a path restricted to one asset. The
+// refresh that follows must find it, so the next plan has nothing to change.
+func TestChangingOnlyTheDescriptionKeepsAPathsAssetPeer(t *testing.T) {
+	ctx := context.Background()
+	client, record := newTemplateAPI(t, `{"templateName":"db","templateDescription":"after","templateType":"application-template","templatePaths":[
+		{"channelHash":"h-asset","direction":"inbound","port":"5432","protocol":"TCP","sourceAsset":{"assetId":"client-asset","assetName":"erp-app"}}]}`)
+	r := &TemplateResource{client: client}
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	s := schemaResp.Schema
+
+	held := inboundMySQLPath("h-asset")
+	held.Port = types.StringValue("5432")
+	held.SourceAssetID = types.StringValue("client-asset")
+	prior := templateWithPaths(held)
+	prior.TemplateDescription = types.StringValue("before")
+	planned := prior
+	planned.TemplateDescription = types.StringValue("after")
+	configured := held
+	configured.ID = types.StringNull()
+	config := templateWithPaths(configured)
+	config.ID = types.StringNull()
+	config.TemplateDescription = planned.TemplateDescription
+
+	state := tfsdk.State{Schema: s, Raw: templateValue(t, s, prior)}
+	updated := resource.UpdateResponse{State: state}
+	r.Update(ctx, resource.UpdateRequest{
+		Plan:   tfsdk.Plan{Schema: s, Raw: templateValue(t, s, planned)},
+		State:  state,
+		Config: tfsdk.Config{Schema: s, Raw: templateValue(t, s, config)},
+	}, &updated)
+	if updated.Diagnostics.HasError() {
+		t.Fatalf("update: %v", updated.Diagnostics)
+	}
+	if record.deducted != 0 || len(record.appended) != 0 {
+		t.Errorf("a description change removed %d times and re-added %d paths, want the path left alone", record.deducted, len(record.appended))
+	}
+	refreshed := resource.ReadResponse{State: updated.State}
+	r.Read(ctx, resource.ReadRequest{State: updated.State}, &refreshed)
+	if refreshed.Diagnostics.HasError() {
+		t.Fatalf("read: %v", refreshed.Diagnostics)
+	}
+	var after TemplateResourceModel
+	if d := refreshed.State.Get(ctx, &after); d.HasError() {
+		t.Fatal(d)
+	}
+	if len(after.TemplatePaths) != 1 || after.TemplatePaths[0].SourceAssetID.ValueString() != "client-asset" {
+		t.Errorf("paths after the refresh = %+v, want the one path still from client-asset", after.TemplatePaths)
 	}
 }

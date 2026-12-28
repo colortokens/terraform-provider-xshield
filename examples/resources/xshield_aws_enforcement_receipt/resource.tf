@@ -1,11 +1,26 @@
 # The aws enforcement module sends this for you. Written by hand, it must list
 # the ID of every resource the snapshot asks for, and reference them, so it is
 # sent only once they all exist.
+
+# Who runs the apply, read once it has made its changes: a role's session name
+# can differ between the plan and the apply. The ARN can hold a person's name;
+# leave this and applied_by out to send none.
+data "aws_caller_identity" "applying" {
+  depends_on = [
+    aws_security_group.this,
+    aws_vpc_security_group_ingress_rule.this,
+    aws_vpc_security_group_egress_rule.this,
+    aws_network_interface_sg_attachment.this,
+    aws_network_acl_rule.this,
+  ]
+}
+
 resource "xshield_aws_enforcement_receipt" "this" {
   cloud_account_id = data.xshield_aws_enforcement_snapshot.this.cloud_account_id
   region           = data.xshield_aws_enforcement_snapshot.this.region
   workspace        = "xshield-enforcement-123456789012-us-east-1"
   snapshot_version = data.xshield_aws_enforcement_snapshot.this.version
+  applied_by       = data.aws_caller_identity.applying.arn
 
   security_groups = { for key, group in aws_security_group.this : key => group.id }
   rules = merge(

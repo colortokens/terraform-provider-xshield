@@ -53,7 +53,10 @@ To set it up, follow the [step-by-step guide](../../docs/guides/aws-pipeline-enf
 ```hcl
 provider "aws" {
   region = "us-east-1"
-  assume_role { role_arn = "arn:aws:iam::123456789012:role/xshield-enforcement" }
+  assume_role {
+    role_arn     = "arn:aws:iam::123456789012:role/xshield-enforcement"
+    session_name = "xshield-enforcement" # the same for every run: the receipt says who ran the apply
+  }
 }
 
 provider "xshield" {} # credentials from XSHIELD_* environment variables

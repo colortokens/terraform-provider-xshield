@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -44,6 +45,7 @@ type awsEnforcementReceiptResourceModel struct {
 	Attachments       types.Map    `tfsdk:"attachments"`
 	NetworkACLEntries types.Map    `tfsdk:"network_acl_entries"`
 	ExclusiveRules    types.Bool   `tfsdk:"exclusive_rules"`
+	AppliedBy         types.String `tfsdk:"applied_by"`
 	RunID             types.String `tfsdk:"run_id"`
 	AppliedAt         types.String `tfsdk:"applied_at"`
 }
@@ -63,9 +65,9 @@ func (r *awsEnforcementReceiptResource) Schema(ctx context.Context, req resource
 			"Place it in the same configuration as the snapshot's resources and reference their IDs, so it is only " +
 			"sent once they all exist. Xshield rejects a receipt whose hash does not match the snapshot, or whose " +
 			"resources omit or add to the snapshot's, so a partial or altered apply is never recorded as converged.\n\n" +
-			"A new receipt is sent only when the applied version, a resource ID or `exclusive_rules` changes, so it adds nothing to a " +
-			"plan that has nothing else to do. If Xshield's latest receipt for the account and region is no longer " +
-			"this one, the next plan proposes sending it again.\n\n" +
+			"A new receipt is sent only when the applied version, a resource ID or `exclusive_rules` changes, or `applied_by` is " +
+			"taken out, so it adds nothing to a plan that has nothing else to do. If Xshield's latest receipt for the account " +
+			"and region is no longer this one, the next plan proposes sending it again.\n\n" +
 			"A plan that creates the receipt while Xshield already holds one for the account and region warns, and " +
 			"names the workspace that sent it: the state was lost, or two workspaces apply to the same place. When that receipt " +
 			"is exactly the one the plan sends, as after an apply that did not get Xshield's answer, the warning says so, and " +
@@ -111,6 +113,17 @@ func (r *awsEnforcementReceiptResource) Schema(ctx context.Context, req resource
 					"a rule added to it outside Terraform. The `aws` enforcement module sets it from `enable_exclusive_rules`. " +
 					"Xshield then reports such a rule as one the pipeline removes; when false, as one a person must remove. " +
 					"Changing it sends the receipt again; it does not replace it.",
+			},
+			"applied_by": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  stringdefault.StaticString(""),
+				Description: "ARN of the AWS identity that ran the apply, exactly as `aws_caller_identity` returns it. The receipt sends it as " +
+					"`appliedBy`, and Xshield's drift report can then name another person who changed a workload's security groups shortly " +
+					"before the apply, as it can tell their change from the apply's own. An ARN can hold a person's name, as a user name or a role's session " +
+					"name, and it is also kept in this state. Leave it unset to send none; the `aws` enforcement module sets it unless " +
+					"`send_applied_by` is false. Read it during the apply, with `depends_on` on the resources the apply changes: a role's session " +
+					"name can differ between the plan and the apply. Another ARN alone sends no receipt; taking the ARN out sends one without it.",
 			},
 			"run_id": schema.StringAttribute{
 				Computed:    true,
@@ -158,6 +171,7 @@ type wireReceipt struct {
 	AppliedAt      *time.Time            `json:"appliedAt,omitempty"`
 	Resources      wireRenderedResources `json:"resources"`
 	ExclusiveRules bool                  `json:"exclusiveRules"`
+	AppliedBy      string                `json:"appliedBy,omitempty"`
 }
 
 type wireConvergence struct {
@@ -185,6 +199,7 @@ func receiptRequest(ctx context.Context, data *awsEnforcementReceiptResourceMode
 			NetworkACLEntries: ids(data.NetworkACLEntries),
 		},
 		ExclusiveRules: data.ExclusiveRules.ValueBool(),
+		AppliedBy:      data.AppliedBy.ValueString(),
 	}
 	return req, diags
 }
@@ -290,6 +305,10 @@ func (r *awsEnforcementReceiptResource) Read(ctx context.Context, req resource.R
 		data.ExclusiveRules = types.BoolValue(false)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("exclusive_rules"), false)...)
 	}
+	if data.AppliedBy.IsNull() {
+		data.AppliedBy = types.StringValue("")
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("applied_by"), "")...)
+	}
 
 	var status wireConvergence
 	endpoint := r.api.endpoint(cloudAWS, data.CloudAccountID.ValueString(), data.Region.ValueString(), "status")
@@ -317,7 +336,11 @@ func (r *awsEnforcementReceiptResource) Read(ctx context.Context, req resource.R
 // ModifyPlan warns before a receipt is created where Xshield already holds one: the state was lost, or another
 // workspace applies to the same place. A warning, because applying again after a destroy looks the same from here.
 func (r *awsEnforcementReceiptResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if r.api.client == nil || req.Plan.Raw.IsNull() || !req.State.Raw.IsNull() {
+	if !req.Plan.Raw.IsNull() && !req.State.Raw.IsNull() {
+		keepReceiptForAnotherApplier(ctx, req, resp)
+		return
+	}
+	if r.api.client == nil || req.Plan.Raw.IsNull() {
 		return
 	}
 	var data awsEnforcementReceiptResourceModel
@@ -410,6 +433,7 @@ func (r *awsEnforcementReceiptResource) adopt(ctx context.Context, data *awsEnfo
 		data.NetworkACLEntries = toMap(a.Resources.NetworkACLEntries)
 	}
 	data.ExclusiveRules = types.BoolValue(a.ExclusiveRules)
+	data.AppliedBy = types.StringValue(a.AppliedBy)
 	data.RunID = types.StringValue(a.RunID)
 	data.AppliedAt = appliedAtValue(a.AppliedAt)
 }

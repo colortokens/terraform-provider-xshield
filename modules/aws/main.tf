@@ -208,11 +208,11 @@ locals {
 # new group, counted against the limit Xshield discovered, or the AWS default where it
 # has discovered none: the others are left out with a warning, the receipt leaves them
 # out, and Xshield refuses the workload once discovery shows the interface full. Only those
-# interfaces, and the groups new to them, are read. A version with network ACL entries
-# reads the status too, for the review's account of how far each network ACL reaches,
-# and a version with groups reads it for the groups the last receipt holds.
+# interfaces, and the groups new to them, are read. The status is read for every published
+# version, one that holds nothing too: the review repeats Xshield's notices, and a
+# version whose every workload is refused has notices and nothing else.
 data "xshield_aws_enforcement_status" "this" {
-  count = length(local.attachments) > 0 || length(local.snap.network_acl_entries) > 0 || length(local.snap.security_groups) > 0 ? 1 : 0
+  count = local.snap.published ? 1 : 0
 
   cloud_account_id = local.account_id
   region           = local.region
@@ -389,6 +389,22 @@ resource "aws_network_acl_rule" "this" {
   }
 }
 
+# Who runs the apply, for the receipt. The caller identity at the top is read at plan, and a role's session name can
+# differ between a plan and its apply, so this one is read again once the apply has made its changes.
+data "aws_caller_identity" "applying" {
+  count = var.send_applied_by && local.snap.published ? 1 : 0
+
+  depends_on = [
+    aws_security_group.this,
+    aws_vpc_security_group_ingress_rule.this,
+    aws_vpc_security_group_egress_rule.this,
+    aws_vpc_security_group_rules_exclusive.this,
+    aws_network_interface_sg_attachment.this,
+    aws_ssm_parameter.directory,
+    aws_network_acl_rule.this,
+  ]
+}
+
 # Nothing published means nothing to confirm, so no receipt is created or sent.
 resource "xshield_aws_enforcement_receipt" "this" {
   count = local.snap.published ? 1 : 0
@@ -398,6 +414,7 @@ resource "xshield_aws_enforcement_receipt" "this" {
   workspace        = local.workspace
   snapshot_version = local.snap.version
   exclusive_rules  = var.enable_exclusive_rules
+  applied_by       = one(data.aws_caller_identity.applying[*].arn)
 
   security_groups = { for key, group in aws_security_group.this : key => group.id }
   rules = merge(

@@ -72,7 +72,8 @@ provider "aws" {
   region = var.region
 
   assume_role {
-    role_arn = var.enforcement_role_arn
+    role_arn     = var.enforcement_role_arn
+    session_name = "xshield-enforcement"
   }
 }
 
@@ -84,6 +85,8 @@ module "xshield_enforcement" {
 ```
 
 The module takes no policy input. It applies the snapshot for the account and region the AWS provider points at, and refuses one meant for any other.
+
+After an apply, the module sends Xshield a receipt of what it applied. The receipt's field `appliedBy` is the ARN of the AWS identity that ran the apply, so the drift report can name another person who changed a workload's security groups shortly before it. Keep `session_name` the same for every run, or Xshield can take an earlier run of this workspace for another person's change. An ARN can hold a person's name, such as an IAM user name or a session name. To send none, set `send_applied_by = false` in the module block.
 
 If the cloud connector enforces this account and region today, add [`handover/handover.tf`](https://github.com/colortokens/terraform-provider-xshield/tree/main/examples/enforcement-snapshot/handover) to the workspace before the first plan, so the plan takes over the groups the connector created instead of creating them again. Delete the file after the first apply.
 
