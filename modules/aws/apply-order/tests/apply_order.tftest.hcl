@@ -1,10 +1,13 @@
 # terraform test, offline: both providers are mocked, and each create and destroy runs a local-exec that logs it.
-# Copy ../*.tf, ../apply-order/apply_order_override.tf and this tests directory into an empty directory, and run
-# terraform init and terraform test there. Delete apply-order.log before running the test again.
+# Copy ../*.tf, ../apply-order/*.tf and this tests directory into an empty directory, and run terraform init and
+# terraform test there. Delete apply-order.log before running the test again.
 #
 # One version moves interface eni-1 from cohort group c1 to cohort group c2, as when a change set supersedes another.
 # The interface must hold c2, its rule in place, before c1 comes off: in the other order a refused create leaves the
 # workload with neither group.
+#
+# The receipt names who ran the apply, so that Xshield can tell their changes from another person's. A role's session
+# name can differ between a plan and its apply, so the module must read it during the apply, after its changes.
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -111,5 +114,12 @@ run "a_superseding_cohort_is_attached_before_the_old_one_comes_off" {
       index(split("\n", file("apply-order.log")), created) < index(split("\n", file("apply-order.log")), "destroy aws_network_interface_sg_attachment ct-cohort-00000000c1/eni-1")
     )])
     error_message = "c1 came off eni-1 before c2, its rule and its attachment were in place:\n${file("apply-order.log")}"
+  }
+  assert {
+    condition = try(
+      index(split("\n", file("apply-order.log")), "read the applier of ${output.version}") >
+      index(split("\n", file("apply-order.log")), "create aws_network_interface_sg_attachment ct-cohort-00000000c2/eni-1")
+    , false)
+    error_message = "the applier was not read during the apply, after c2 was attached:\n${file("apply-order.log")}"
   }
 }

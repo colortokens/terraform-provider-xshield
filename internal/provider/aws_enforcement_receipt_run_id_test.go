@@ -28,6 +28,7 @@ func receiptObject(t *testing.T, receiptSchema schema.Schema, overrides map[stri
 		"attachments":         tftypes.NewValue(ids, nil),
 		"network_acl_entries": tftypes.NewValue(ids, nil),
 		"exclusive_rules":     tftypes.NewValue(tftypes.Bool, false),
+		"applied_by":          tftypes.NewValue(tftypes.String, ""),
 		"run_id":              tftypes.NewValue(tftypes.String, "run-A"),
 		"applied_at":          tftypes.NewValue(tftypes.String, "2026-01-01T00:00:00Z"),
 	}

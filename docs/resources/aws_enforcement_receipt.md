@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Reports to Xshield that an enforcement snapshot has been applied, and which AWS resource was created for each key in it. The aws enforcement module sends it for you.
   Place it in the same configuration as the snapshot's resources and reference their IDs, so it is only sent once they all exist. Xshield rejects a receipt whose hash does not match the snapshot, or whose resources omit or add to the snapshot's, so a partial or altered apply is never recorded as converged.
-  A new receipt is sent only when the applied version, a resource ID or exclusive_rules changes, so it adds nothing to a plan that has nothing else to do. If Xshield's latest receipt for the account and region is no longer this one, the next plan proposes sending it again.
+  A new receipt is sent only when the applied version, a resource ID or exclusive_rules changes, or applied_by is taken out, so it adds nothing to a plan that has nothing else to do. If Xshield's latest receipt for the account and region is no longer this one, the next plan proposes sending it again.
   A plan that creates the receipt while Xshield already holds one for the account and region warns, and names the workspace that sent it: the state was lost, or two workspaces apply to the same place. When that receipt is exactly the one the plan sends, as after an apply that did not get Xshield's answer, the warning says so, and applying sends it again.
   Destroying it removes it from state and leaves the receipt history in Xshield.
 ---
@@ -16,7 +16,7 @@ Reports to Xshield that an enforcement snapshot has been applied, and which AWS 
 
 Place it in the same configuration as the snapshot's resources and reference their IDs, so it is only sent once they all exist. Xshield rejects a receipt whose hash does not match the snapshot, or whose resources omit or add to the snapshot's, so a partial or altered apply is never recorded as converged.
 
-A new receipt is sent only when the applied version, a resource ID or `exclusive_rules` changes, so it adds nothing to a plan that has nothing else to do. If Xshield's latest receipt for the account and region is no longer this one, the next plan proposes sending it again.
+A new receipt is sent only when the applied version, a resource ID or `exclusive_rules` changes, or `applied_by` is taken out, so it adds nothing to a plan that has nothing else to do. If Xshield's latest receipt for the account and region is no longer this one, the next plan proposes sending it again.
 
 A plan that creates the receipt while Xshield already holds one for the account and region warns, and names the workspace that sent it: the state was lost, or two workspaces apply to the same place. When that receipt is exactly the one the plan sends, as after an apply that did not get Xshield's answer, the warning says so, and applying sends it again.
 
@@ -28,11 +28,26 @@ Destroying it removes it from state and leaves the receipt history in Xshield.
 # The aws enforcement module sends this for you. Written by hand, it must list
 # the ID of every resource the snapshot asks for, and reference them, so it is
 # sent only once they all exist.
+
+# Who runs the apply, read once it has made its changes: a role's session name
+# can differ between the plan and the apply. The ARN can hold a person's name;
+# leave this and applied_by out to send none.
+data "aws_caller_identity" "applying" {
+  depends_on = [
+    aws_security_group.this,
+    aws_vpc_security_group_ingress_rule.this,
+    aws_vpc_security_group_egress_rule.this,
+    aws_network_interface_sg_attachment.this,
+    aws_network_acl_rule.this,
+  ]
+}
+
 resource "xshield_aws_enforcement_receipt" "this" {
   cloud_account_id = data.xshield_aws_enforcement_snapshot.this.cloud_account_id
   region           = data.xshield_aws_enforcement_snapshot.this.region
   workspace        = "xshield-enforcement-123456789012-us-east-1"
   snapshot_version = data.xshield_aws_enforcement_snapshot.this.version
+  applied_by       = data.aws_caller_identity.applying.arn
 
   security_groups = { for key, group in aws_security_group.this : key => group.id }
   rules = merge(
@@ -60,6 +75,7 @@ resource "xshield_aws_enforcement_receipt" "this" {
 
 ### Optional
 
+- `applied_by` (String) ARN of the AWS identity that ran the apply, exactly as `aws_caller_identity` returns it. The receipt sends it as `appliedBy`, and Xshield's drift report can then name another person who changed a workload's security groups shortly before the apply, as it can tell their change from the apply's own. An ARN can hold a person's name, as a user name or a role's session name, and it is also kept in this state. Leave it unset to send none; the `aws` enforcement module sets it unless `send_applied_by` is false. Read it during the apply, with `depends_on` on the resources the apply changes: a role's session name can differ between the plan and the apply. Another ARN alone sends no receipt; taking the ARN out sends one without it.
 - `attachments` (Map of String) The import ID of the attachment created for each key in the snapshot's `interface_attachments`, `<network interface ID>_<security group ID>`, which is what rebuilding a lost state imports.
 - `exclusive_rules` (Boolean) Whether each security group in `security_groups` holds only the rules in `rules`, so the next apply removes a rule added to it outside Terraform. The `aws` enforcement module sets it from `enable_exclusive_rules`. Xshield then reports such a rule as one the pipeline removes; when false, as one a person must remove. Changing it sends the receipt again; it does not replace it.
 - `network_acl_entries` (Map of String) The import ID of the network ACL entry created for each key in the snapshot's `network_acl_entries`, `<network ACL ID>:<rule number>:-1:<egress>`, which is what rebuilding a lost state imports. Xshield refuses a receipt that gives one another rule number than the snapshot's, or that leaves one out, unless the cloud connector has observed its network ACL gone. Leave it unset, as the `aws` module does, when the snapshot holds none.

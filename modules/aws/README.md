@@ -24,6 +24,12 @@ To stop enforcing, withdraw the policy in Xshield and keep running the module: t
 
 Each group holds only the rules the snapshot declares for it, so the next apply removes a rule added outside Terraform. Set `enable_exclusive_rules = false` to leave such rules until a person removes them. Security groups of your own are never managed this way.
 
+The receipt also says who ran the apply. Its field `appliedBy` is the ARN of the identity the AWS provider uses, as `aws_caller_identity` returns it. With it, Xshield's drift report can name another person who changed a workload's security groups shortly before the apply, as it can tell their change from the apply's own. An ARN can hold a person's name, as an IAM user name or a role's session name; Xshield keeps it with the receipt, and Terraform keeps it in the state. Set `send_applied_by = false` to send none: the next apply sends a receipt without the field and takes the ARN out of the state.
+
+If you send it, give the role a fixed `session_name` in the AWS provider's `assume_role`. The AWS provider otherwise makes up a new session name for each run. Xshield compares the whole ARN, so it could then take an earlier run of this same workspace for another person's change.
+
+The module reads the ARN at the end of the apply, once its changes in AWS are made. If AWS does not answer that read, the run ends with an error. What the apply added stays in place, but it sends no receipt, and what the version removes, such as a group taken off a workload, stays until the next apply. With `send_applied_by = false` the module does not make this read.
+
 A change is applied so that access it keeps holds throughout: new rules and attachments go in before old ones come out, and an attachment goes only on an interface with room for it. Where AWS quotas or a full interface stop a change, the plan or `xshield_aws_enforcement_status` says what and why. Network ACL entries are numbered in front of the allows that cover their address; write no entry of your own at a rule number Xshield holds. The [Xshield documentation](https://docs.xshield.colortokens.com/developer-tools/terraform/pipeline-delivery-aws-reference#how-the-enforcement-module-applies-a-change) covers these behaviours in depth.
 
 Resource keys are instance IDs and handles, and `<network ACL ID>/<in|out>/<address>` for a network ACL entry, so a plan names the workload or the address each change is for.
@@ -98,6 +104,7 @@ While Xshield has published nothing, the output is one sentence that says so. Fo
 | `workspace` | `xshield-enforcement-<account>-<region>` | Name Xshield shows for the workspace that applied a version. |
 | `tags` | `{}` | Added to every resource. `ManagedBy` and `ct:*` are reserved. |
 | `enable_exclusive_rules` | `true` | Each group this module creates holds only the rules the snapshot declares, so the next apply removes a rule added outside Terraform. Set `false` to leave such a rule until a person removes it. |
+| `send_applied_by` | `true` | Sends Xshield the ARN of the AWS identity that ran the apply, as `appliedBy` in the receipt. The ARN can hold a person's name. Set `false` to send none. |
 | `review_max_groups` | `50` | How many groups the `review` output describes in words. Groups past this number are counted, not described. |
 
 ## Outputs

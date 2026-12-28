@@ -21,6 +21,9 @@ provider "aws" {
 
   assume_role {
     role_arn = var.enforcement_role_arn
+    # The receipt tells Xshield which identity ran the apply, session name included. With the same name for every
+    # run, Xshield does not take an earlier run for another person's change.
+    session_name = "xshield-enforcement"
   }
 }
 

@@ -1,6 +1,7 @@
 # terraform test, offline: both providers are mocked. recovery.tf is a file for the enforcement workspace, so it is
 # tested in one: copy ../enforcement/main.tf, recovery.tf and this tests directory into an empty directory beside
-# recovery/, and run terraform init and terraform test there.
+# recovery/, set send_applied_by = false on the module, and run terraform init and terraform test there. With it on,
+# terraform test makes up the imported receipt with an ARN not known yet, and stops.
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {

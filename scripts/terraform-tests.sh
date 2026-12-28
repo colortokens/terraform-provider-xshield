@@ -47,14 +47,18 @@ for d in modules/*/ "$snapshot"/*/; do
   case $(basename "$d") in recovery | recovery-azure | handover | handover-azure) continue ;; esac
   [ -d "$d/tests" ] && dirs+=("$d")
 done
-dirs+=("$(copy_beside recovery "$snapshot/enforcement/main.tf" "$snapshot/recovery/recovery.tf" "$snapshot/recovery/tests")")
+recovery=$(copy_beside recovery "$snapshot/enforcement/main.tf" "$snapshot/recovery/recovery.tf" "$snapshot/recovery/tests")
+# terraform test makes up an imported receipt from its arguments, so it stops on an ARN known only at apply. A real
+# import reads the receipt from Xshield.
+echo 'module "xshield_enforcement" { send_applied_by = false }' >"$recovery/applied_by_override.tf"
+dirs+=("$recovery")
 dirs+=("$(copy_beside recovery-azure "$snapshot/enforcement-azure/main.tf" "$snapshot/recovery-azure/recovery.tf" "$snapshot/recovery-azure/tests")")
 dirs+=("$(copy_beside handover "$snapshot/enforcement/main.tf" "$snapshot/handover/handover.tf" "$snapshot/handover/tests")")
 dirs+=("$(copy_beside handover-azure "$snapshot/enforcement-azure/main.tf" "$snapshot/handover-azure/handover.tf" "$snapshot/handover-azure/tests")")
 
 apply_order="$scratch/apply-order"
 mkdir -p "$apply_order"
-cp modules/aws/*.tf modules/aws/apply-order/apply_order_override.tf "$apply_order/"
+cp modules/aws/*.tf modules/aws/apply-order/*.tf "$apply_order/"
 cp -R modules/aws/apply-order/tests "$apply_order/"
 dirs+=("$apply_order")
 

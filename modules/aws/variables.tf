@@ -29,6 +29,13 @@ variable "enable_exclusive_rules" {
   nullable    = false
 }
 
+variable "send_applied_by" {
+  description = "Whether the receipt sends Xshield the ARN of the AWS identity that ran the apply, as appliedBy, so the drift report can name another person's change of a workload's security groups made before the apply. The ARN can hold a person's name. Set it to false to send none."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "review_max_groups" {
   description = "How many groups the review output describes in words. Cohort groups come first, then the rest by key. Groups past this number are counted, not described."
   type        = number
