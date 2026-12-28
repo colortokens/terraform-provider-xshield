@@ -340,6 +340,7 @@ func (p *XshieldProvider) Resources(ctx context.Context) []func() resource.Resou
 		newAWSSecurityGroupChangesReceiptResource,
 		newAWSEnforcementReceiptResource,
 		newAzureEnforcementReceiptResource,
+		newOCIEnforcementReceiptResource,
 		NewNamedNetworkResource,
 		NewPolicyDeploymentResource,
 		NewSegmentResource,
@@ -380,6 +381,8 @@ func (p *XshieldProvider) DataSources(ctx context.Context) []func() datasource.D
 		newAzureEnforcementSnapshotDataSource,
 		newAzureSecurityRulesDataSource,
 		newAzureEnforcementStatusDataSource,
+		newOCIEnforcementSnapshotDataSource,
+		newOCIEnforcementStatusDataSource,
 		newAWSSecurityGroupChangesDataSource,
 		newAWSSecurityGroupRulesDataSource,
 	}

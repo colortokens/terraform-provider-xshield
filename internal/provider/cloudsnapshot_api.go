@@ -39,6 +39,7 @@ type cloudSnapshotAPI struct {
 const (
 	cloudAWS   = "aws"
 	cloudAzure = "azure"
+	cloudOCI   = "oci"
 )
 
 func (a cloudSnapshotAPI) endpoint(cloud, account, region string, path ...string) string {
