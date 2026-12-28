@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "1",
+  "version": "9f2c41d07b6a85e3c1d4f0a92b7e6d58a3c0f1e24b97d6a85c3e1f0b2d4a6c8e",
+  "cloudProvider": "oci",
+  "cloudAccountId": "exampleuniquepartofthetenancyocid",
+  "region": "us-ashburn-1",
+  "aws": null,
+  "azure": null,
+  "oci": {
+    "networkSecurityGroups": {
+      "ct-app-vm": {
+        "name": "ct-app-vm",
+        "compartmentId": "ocid1.compartment.oc1..examplecustomer",
+        "vcnId": "ocid1.vcn.oc1.iad.examplevcn",
+        "freeformTags": { "ManagedBy": "ColorTokens", "ct:owner": "ocid1.instance.oc1.iad.exampleappvm", "ct:kind": "policy", "ct:delivery": "pipeline" }
+      },
+      "ct-db-vm": {
+        "name": "ct-db-vm",
+        "compartmentId": "ocid1.compartment.oc1..examplecustomer",
+        "vcnId": "ocid1.vcn.oc1.iad.examplevcn",
+        "freeformTags": { "ManagedBy": "ColorTokens", "ct:owner": "ocid1.instance.oc1.iad.exampledbvm", "ct:kind": "policy", "ct:delivery": "pipeline" }
+      }
+    },
+    "rules": {
+      "ct-app-vm/in/6/8080-8080/10.0.1.20/32": {
+        "networkSecurityGroup": "ct-app-vm",
+        "direction": "INGRESS",
+        "protocol": "6",
+        "cidr": "10.0.1.20/32",
+        "fromPort": 8080,
+        "toPort": 8080,
+        "description": "Template: app"
+      },
+      "ct-app-vm/out/6/5432-5432/10.0.2.30/32": {
+        "networkSecurityGroup": "ct-app-vm",
+        "direction": "EGRESS",
+        "protocol": "6",
+        "cidr": "10.0.2.30/32",
+        "fromPort": 5432,
+        "toPort": 5432,
+        "description": null
+      },
+      "ct-db-vm/in/all/-/10.0.1.10/32": {
+        "networkSecurityGroup": "ct-db-vm",
+        "direction": "INGRESS",
+        "protocol": "all",
+        "cidr": "10.0.1.10/32",
+        "fromPort": null,
+        "toPort": null,
+        "description": "Template: db"
+      }
+    },
+    "vnicAttachments": {
+      "ct-app-vm/ocid1.vnic.oc1.iad.exampleappvnic": {
+        "networkSecurityGroup": "ct-app-vm",
+        "vnicId": "ocid1.vnic.oc1.iad.exampleappvnic",
+        "instanceId": "ocid1.instance.oc1.iad.exampleappvm",
+        "slotLimit": 5
+      },
+      "ct-db-vm/ocid1.vnic.oc1.iad.exampledbvnic": {
+        "networkSecurityGroup": "ct-db-vm",
+        "vnicId": "ocid1.vnic.oc1.iad.exampledbvnic",
+        "instanceId": "ocid1.instance.oc1.iad.exampledbvm",
+        "slotLimit": 0
+      }
+    },
+    "assets": {
+      "ocid1.instance.oc1.iad.exampleappvm": { "networkSecurityGroup": "ct-app-vm", "attachedBy": "owner" },
+      "ocid1.instance.oc1.iad.exampledbvm": { "networkSecurityGroup": "ct-db-vm", "attachedBy": "owner" },
+      "ocid1.instance.oc1.iad.examplerefusedvm": { "networkSecurityGroup": null, "attachedBy": "owner" }
+    },
+    "withdrawing": ["ct-old-vm"]
+  }
+}

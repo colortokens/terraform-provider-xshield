@@ -169,6 +169,7 @@ var pipelineDataSources = []string{
 	"data.xshield_aws_security_group_rules",
 	"data.xshield_aws_enforcement_status",
 	"data.xshield_azure_enforcement_snapshot",
+	"data.xshield_oci_enforcement_snapshot",
 }
 
 // `terraform test` cannot set a computed nested attribute from mock_data: the mocked value comes back empty, as

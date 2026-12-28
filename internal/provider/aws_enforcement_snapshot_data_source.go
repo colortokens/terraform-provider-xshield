@@ -287,6 +287,7 @@ type wireSnapshot struct {
 	CloudAccountID string         `json:"cloudAccountId"`
 	Region         string         `json:"region"`
 	Azure          *wireAzurePlan `json:"azure"`
+	OCI            *wireOCIPlan   `json:"oci"`
 	AWS            *struct {
 		SecurityGroups map[string]struct {
 			Name        string            `json:"name"`
@@ -338,9 +339,9 @@ type wireCustomerGroupChanges struct {
 // renderedSnapshotSchemas are the plan formats this provider renders, per cloud, as each cloud's plan carries a version
 // of its own: AWS schema 4 adds network ACL entries to schema 3, which Xshield still serves for a plan that holds none.
 // A newer format may carry resources this provider would leave out.
-var renderedSnapshotSchemas = map[string][]string{cloudAWS: {"3", "4"}, cloudAzure: {"1"}}
+var renderedSnapshotSchemas = map[string][]string{cloudAWS: {"3", "4"}, cloudAzure: {"1"}, cloudOCI: {"1"}}
 
-var cloudNames = map[string]string{cloudAWS: "AWS", cloudAzure: "Azure"}
+var cloudNames = map[string]string{cloudAWS: "AWS", cloudAzure: "Azure", cloudOCI: "OCI"}
 
 func renderable(cloud string, snap wireSnapshot) error {
 	schemas := renderedSnapshotSchemas[cloud]
@@ -348,7 +349,7 @@ func renderable(cloud string, snap wireSnapshot) error {
 		return fmt.Errorf("this provider applies %s snapshot schemas %s, and Xshield sent schema %q. Upgrade the xshield provider; "+
 			"applying with this one could leave out resources the snapshot asks for", cloudNames[cloud], strings.Join(schemas, " and "), snap.SchemaVersion)
 	}
-	if hasPlan := map[string]bool{cloudAWS: snap.AWS != nil, cloudAzure: snap.Azure != nil}; !hasPlan[cloud] {
+	if hasPlan := map[string]bool{cloudAWS: snap.AWS != nil, cloudAzure: snap.Azure != nil, cloudOCI: snap.OCI != nil}; !hasPlan[cloud] {
 		return fmt.Errorf("the snapshot holds no %s plan", cloudNames[cloud])
 	}
 	return nil
@@ -395,6 +396,10 @@ var handedOverAdvice = map[string]string{
 		"and in the same change remove everything else that refers to module.xshield_enforcement, such as the summary and " +
 		"xshield_review outputs of the enforcement-azure example, handover.tf and recovery.tf, as a reference left behind " +
 		"fails the plan with \"Reference to undeclared module\". Apply once, and stop running this workspace.",
+	cloudOCI: "The cloud connector now enforces this tenancy with network security groups of its own, so applying would remove " +
+		"the groups and rules this workspace created. Replace the module block with removed blocks that keep them " +
+		"(lifecycle { destroy = false }), remove the network security group IDs the virtual machines of this workspace take " +
+		"from the module's outputs, and stop running this workspace.",
 }
 
 // fetchSnapshot returns a nil snapshot, and no error, only when Xshield says
